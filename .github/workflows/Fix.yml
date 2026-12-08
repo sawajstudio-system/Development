@@ -1,0 +1,190 @@
+name: "🛠️ Sawaj Studio - Fix & Repair Repository"
+
+on:
+  workflow_dispatch:
+    inputs:
+      send_tree_telegram:
+        description: "Fix ke baad folder structure Telegram par bhejein?"
+        type: boolean
+        required: false
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  fix_repository:
+    name: "🔧 Repair Missing & Broken Files"
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PYTHONPATH: "${{ github.workspace }}"
+      TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_API_REPORT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_API_REPORT_CHAT_ID }}
+
+    steps:
+      - name: "📥 Checkout Repository"
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: "🐍 Setup Python 3.11"
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: "🛠️ Fix Folders, Packages & Core Files"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python - <<'PY'
+          import ast
+          from pathlib import Path
+
+          packages = [
+              "ai_text", "arabic", "color", "config", "cta_3_to_5sec", "emoji",
+              "engine", "english", "error_monitor", "gdrive_upload", "hindi",
+              "intro_3_to_5sec", "islamic_data", "logo", "long_3_to_10min",
+              "outro_3_to_5sec", "short_1_to_2min", "stock_media",
+              "story_50_to_55sec", "tts_voice", "video_main"
+          ]
+          for pkg in packages:
+              p = Path(pkg)
+              p.mkdir(parents=True, exist_ok=True)
+              init_f = p / "__init__.py"
+              if not init_f.exists() or init_f.stat().st_size == 0:
+                  init_f.write_text("# package init\n", encoding="utf-8")
+
+          defaults = {
+              "requirements.txt": (
+                  "requests\nedge-tts\ngoogle-api-python-client\ngoogle-auth-httplib2\n"
+                  "google-auth-oauthlib\nPillow\nmutagen\nnumpy\nPyYAML\narabic-reshaper\npython-bidi\n"
+              ),
+              "config/paths.py": (
+                  "from pathlib import Path\n\n"
+                  "ROOT_DIR = Path(__file__).resolve().parents[1]\n"
+                  "CONFIG_DIR = ROOT_DIR / 'config'\nARABIC_DIR = ROOT_DIR / 'arabic'\n"
+                  "ENGLISH_DIR = ROOT_DIR / 'english'\nHINDI_DIR = ROOT_DIR / 'hindi'\n"
+                  "LOGO_DIR = ROOT_DIR / 'logo'\nEMOJI_DIR = ROOT_DIR / 'emoji'\n"
+                  "COLOR_DIR = ROOT_DIR / 'color'\nENGINE_DIR = ROOT_DIR / 'engine'\n"
+                  "TEMP_DIR = ENGINE_DIR / 'temp'\nLOGS_DIR = ENGINE_DIR / 'logs'\n\n"
+                  "def track_used(rel_path: str):\n"
+                  "    try:\n"
+                  "        LOGS_DIR.mkdir(parents=True, exist_ok=True)\n"
+                  "        log_file = LOGS_DIR / 'used_files.log'\n"
+                  "        existing = set(log_file.read_text(encoding='utf-8').splitlines()) if log_file.exists() else set()\n"
+                  "        if rel_path not in existing:\n"
+                  "            with log_file.open('a', encoding='utf-8') as f:\n"
+                  "                f.write(rel_path + '\\n')\n"
+                  "    except Exception:\n"
+                  "        pass\n\n"
+                  "def ensure_runtime_dirs():\n"
+                  "    for d in (TEMP_DIR, LOGS_DIR, ARABIC_DIR, ENGLISH_DIR, HINDI_DIR, EMOJI_DIR, LOGO_DIR):\n"
+                  "        d.mkdir(parents=True, exist_ok=True)\n"
+                  "    track_used('config/paths.py')\n"
+              ),
+              "config/settings.py": (
+                  "import os\nfrom config.paths import track_used\n\n"
+                  "track_used('config/settings.py')\n"
+                  "APP_NAME = 'Sawaj Studio'\nTIMEZONE = 'Asia/Kolkata'\n"
+                  "DEFAULT_LANG = 'trilingual'\nDEFAULT_VOICE_LANG = 'hindi'\n"
+                  "SEND_TELEGRAM = os.getenv('SEND_TELEGRAM', 'true').strip().lower() == 'true'\n\n"
+                  "MODE_SPECS = {\n"
+                  "    'long': {'width': 1920, 'height': 1080, 'fps': 24, 'crf': 22, 'min_sec': 180.0, 'max_sec': 600.0},\n"
+                  "    'short': {'width': 1080, 'height': 1920, 'fps': 24, 'crf': 22, 'min_sec': 60.0, 'max_sec': 120.0},\n"
+                  "    'story': {'width': 1080, 'height': 1920, 'fps': 24, 'crf': 22, 'min_sec': 50.0, 'max_sec': 55.0},\n"
+                  "}\n"
+              ),
+              "engine/state/used_history.json": '{\n  "videos": [],\n  "hadiths": []\n}\n',
+          }
+
+          for rel, content in defaults.items():
+              target = Path(rel)
+              target.parent.mkdir(parents=True, exist_ok=True)
+              needs_write = (not target.exists()) or (target.stat().st_size < 10)
+              if not needs_write and target.suffix == ".py":
+                  try:
+                      ast.parse(target.read_text(encoding="utf-8"))
+                  except SyntaxError:
+                      needs_write = True
+              if needs_write:
+                  target.write_text(content, encoding="utf-8")
+                  print("Fixed:", rel)
+
+          broken = []
+          for py_file in Path(".").rglob("*.py"):
+              if any(part in {".git", "__pycache__", ".venv", "venv"} for part in py_file.parts):
+                  continue
+              try:
+                  ast.parse(py_file.read_text(encoding="utf-8"))
+              except SyntaxError as exc:
+                  broken.append(f"{py_file}: {exc}")
+
+          if broken:
+              print("Syntax issues found:")
+              for item in broken:
+                  print(" -", item)
+          else:
+              print("All Python files passed syntax check.")
+          PY
+
+      - name: "💾 Commit Fixed Files"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          git config user.name "Sawaj Studio Bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add -A
+          if ! git diff --staged --quiet; then
+            git commit -m "fix: repair repository folders and core files"
+            git pull --rebase --autostash || true
+            git push
+          else
+            echo "Koi naya badlav nahi mila."
+          fi
+
+      - name: "🌳 Send Folder Structure to Telegram"
+        if: ${{ !cancelled() && inputs.send_tree_telegram }}
+        shell: bash
+        run: |
+          set +e
+          if [ -z "${TELEGRAM_TOKEN:-}" ] || [ -z "${TELEGRAM_CHAT_ID:-}" ]; then
+            exit 0
+          fi
+          python - <<'PY'
+          import html, json, os, urllib.request
+          from pathlib import Path
+
+          token = os.environ["TELEGRAM_TOKEN"]
+          chat_id = os.environ["TELEGRAM_CHAT_ID"]
+          ignore_dirs = {".git", "__pycache__", ".pytest_cache", ".venv", "venv", "node_modules"}
+          lines = ["Development/"]
+
+          def walk_dir(directory: Path, prefix: str = ""):
+              entries = sorted(
+                  [x for x in directory.iterdir() if x.name not in ignore_dirs],
+                  key=lambda x: (not x.is_dir(), x.name.lower()),
+              )
+              for idx, item in enumerate(entries):
+                  is_last = idx == len(entries) - 1
+                  connector = "└── " if is_last else "├── "
+                  safe_name = html.escape(item.name + ("/" if item.is_dir() else ""))
+                  lines.append(f"{prefix}{connector}{safe_name}")
+                  if item.is_dir():
+                      ext = "    " if is_last else "│   "
+                      walk_dir(item, prefix + ext)
+
+          walk_dir(Path("."))
+          text = "<b>🛠️ Repo Fixed — Folder Structure</b>\n<pre>" + "\n".join(lines[:140]) + "</pre>"
+          payload = json.dumps({"chat_id": chat_id, "text": text, "parse_mode": "HTML"}).encode("utf-8")
+          req = urllib.request.Request(
+              f"https://api.telegram.org/bot{token}/sendMessage",
+              data=payload,
+              headers={"Content-Type": "application/json"},
+              method="POST",
+          )
+          try:
+              urllib.request.urlopen(req, timeout=20)
+          except Exception as exc:
+              print("Telegram error:", exc)
+          PY
