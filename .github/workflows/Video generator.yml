@@ -1,4 +1,4 @@
-name: "🎬 Sawaj Studio - Video Generator (Long / Short / Story)"
+name: "🎬 Sawaj Studio - Make Video"
 
 on:
   workflow_dispatch:
@@ -14,7 +14,7 @@ on:
           - "long"
           - "all"
       send_telegram:
-        description: "Telegram par video aur folder structure bhejein?"
+        description: "Telegram par video bhejein?"
         type: boolean
         required: false
         default: true
@@ -105,7 +105,7 @@ jobs:
           from short_1_to_2min.runner_worker import run as run_short
           from story_50_to_55sec.runner_worker import run as run_story
 
-          track_used(".github/workflows/Video Generator.yml")
+          track_used(".github/workflows/make-video.yml")
           track_used("requirements.txt")
 
           mode = os.getenv("VIDEO_MODE", "story")
@@ -139,103 +139,6 @@ jobs:
               -F "supports_streaming=true" \
               -F "video=@${mp4}"
           done
-
-      - name: "🌳 Send Full Repository Folder Structure to Telegram"
-        if: ${{ !cancelled() && inputs.send_telegram }}
-        shell: bash
-        run: |
-          set +e
-          if [ -z "${TELEGRAM_TOKEN:-}" ] || [ -z "${TELEGRAM_CHAT_ID:-}" ]; then
-            exit 0
-          fi
-          python - <<'PY'
-          import html, json, os, urllib.request
-          from pathlib import Path
-
-          token = os.environ["TELEGRAM_TOKEN"]
-          chat_id = os.environ["TELEGRAM_CHAT_ID"]
-          root = Path(".")
-          ignore_dirs = {".git", "__pycache__", ".pytest_cache", ".venv", "venv", "node_modules"}
-
-          active_log = Path("engine/logs/used_files.log")
-          used_set = set()
-          if active_log.exists():
-              used_set = {line.strip() for line in active_log.read_text(encoding="utf-8").splitlines() if line.strip()}
-
-          def is_active_file(p: Path) -> bool:
-              rel = p.as_posix().lstrip("./")
-              if p.name == "__init__.py":
-                  return True
-              if p.suffix in {".mp4", ".mp3", ".png", ".json"} and p.stat().st_size > 0:
-                  return True
-              return rel in used_set
-
-          def dir_has_active(d: Path) -> bool:
-              for child in d.rglob("*"):
-                  if any(part in ignore_dirs for part in child.parts):
-                      continue
-                  if child.is_file() and child.name != "__init__.py" and is_active_file(child):
-                      return True
-              return False
-
-          def status_dot(p: Path) -> str:
-              if p.is_dir():
-                  return "🟢" if dir_has_active(p) else "🔴"
-              return "🟢" if is_active_file(p) else "🔴"
-
-          lines = ["Development/"]
-
-          def walk_dir(directory: Path, prefix: str = ""):
-              entries = sorted(
-                  [x for x in directory.iterdir() if x.name not in ignore_dirs],
-                  key=lambda x: (not x.is_dir(), x.name.lower()),
-              )
-              for idx, item in enumerate(entries):
-                  is_last = idx == len(entries) - 1
-                  connector = "└── " if is_last else "├── "
-                  dot = status_dot(item)
-                  safe_name = html.escape(item.name + ("/" if item.is_dir() else ""))
-                  lines.append(f"{prefix}{connector}{dot} {safe_name}")
-                  if item.is_dir():
-                      ext = "    " if is_last else "│   "
-                      walk_dir(item, prefix + ext)
-
-          walk_dir(root)
-
-          chunks = []
-          cur = []
-          cur_len = 0
-          for line in lines:
-              add_len = len(line) + 1
-              if cur and cur_len + add_len > 3800:
-                  chunks.append("\n".join(cur))
-                  cur = [line]
-                  cur_len = add_len
-              else:
-                  cur.append(line)
-                  cur_len += add_len
-          if cur:
-              chunks.append("\n".join(cur))
-
-          for i, part in enumerate(chunks, 1):
-              text = f"<b>📂 Full Repository Tree ({i}/{len(chunks)})</b>\n<pre>{part}</pre>"
-              payload = json.dumps({
-                  "chat_id": chat_id,
-                  "text": text,
-                  "parse_mode": "HTML",
-              }).encode("utf-8")
-              req = urllib.request.Request(
-                  f"https://api.telegram.org/bot{token}/sendMessage",
-                  data=payload,
-                  headers={"Content-Type": "application/json"},
-                  method="POST",
-              )
-              try:
-                  with urllib.request.urlopen(req, timeout=20) as resp:
-                      print("Telegram tree sent:", resp.status)
-              except Exception as exc:
-                  print("Telegram send error:", exc)
-          PY
 
       - name: "💾 Save Used History State"
         if: ${{ !cancelled() }}
