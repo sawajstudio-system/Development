@@ -1,119 +1,119 @@
+from __future__ import annotations
+
+import logging
+import shutil
 import subprocess
 from pathlib import Path
-from config9.paths3 import TEMP_DIR, track_used
+from typing import Iterable
 
-def _img_to_clip(img_path: str, duration: float, out_mp4: str) -> None:
-    subprocess.run(
-        [
-            "ffmpeg",
-            "-y",
-            "-loop",
-            "1",
-            "-i",
-            img_path,
-            "-f",
-            "lavfi",
-            "-i",
-            "anullsrc=r=44100:cl=stereo",
-            "-t",
-            str(duration),
-            "-vf",
-            "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,format=yuv420p",
-            "-c:v",
-            "libx264",
-            "-preset",
-            "veryfast",
-            "-r",
-            "30",
-            "-c:a",
-            "aac",
-            "-shortest",
-            out_mp4,
-        ],
-        check=True,
-    )
+logger = logging.getLogger(__name__)
 
-def render_complete_video(
-    prefix: str,
-    bg_media: dict,
-    overlays: list,
-    voice_mp3: str,
-    duration: float,
-    intro_png: str,
-    outro_png: str,
-    cta_png: str,
-) -> str:
-    track_used("engine12/ffmpeg_render_worker5.py")
-    intro_mp4 = str(TEMP_DIR / f"{prefix}_intro.mp4")
-    body_mp4 = str(TEMP_DIR / f"{prefix}_body.mp4")
-    outro_mp4 = str(TEMP_DIR / f"{prefix}_outro.mp4")
-    cta_mp4 = str(TEMP_DIR / f"{prefix}_cta.mp4")
-    final_mp4 = str(TEMP_DIR / f"{prefix}_final_output.mp4")
 
-    _img_to_clip(intro_png, 3.0, intro_mp4)
-    _img_to_clip(outro_png, 3.0, outro_mp4)
-    _img_to_clip(cta_png, 3.0, cta_mp4)
+def ensure_ffmpeg() -> str:
+    exe = shutil.which("ffmpeg")
+    if not exe:
+        raise RuntimeError("ffmpeg binary not found in PATH")
+    return exe
 
-    bg_path = bg_media.get("path", "")
-    if bg_media.get("type") == "video" and bg_path and Path(bg_path).exists():
-        bg_input = ["-stream_loop", "-1", "-i", bg_path]
-    elif bg_media.get("type") == "image" and bg_path and Path(bg_path).exists():
-        bg_input = ["-loop", "1", "-i", bg_path]
-    else:
-        bg_input = ["-f", "lavfi", "-i", "color=c=#0B132B:s=1080x1920:r=30"]
 
-    cmd = ["ffmpeg", "-y"] + bg_input
-    for ov in overlays:
-        cmd += ["-loop", "1", "-i", ov]
-    cmd += ["-i", voice_mp3]
-
-    audio_idx = len(overlays) + 1
-    seg_dur = duration / max(len(overlays), 1)
-
-    filters = [
-        "[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,eq=brightness=-0.06[v0]"
+def probe_duration(media_path: str | Path) -> float:
+    ffprobe = shutil.which("ffprobe")
+    p = Path(media_path)
+    if not ffprobe or not p.is_file() or p.stat().st_size == 0:
+        return 0.0
+    cmd = [
+        ffprobe,
+        "-v",
+        "error",
+        "-show_entries",
+        "format=duration",
+        "-of",
+        "default=noprint_wrappers=1:nokey=1",
+        str(p),
     ]
-    prev = "v0"
-    for idx in range(len(overlays)):
-        t0 = round(idx * seg_dur, 2)
-        t1 = round((idx + 1) * seg_dur, 2)
-        nxt = f"v{idx + 1}"
-        filters.append(f"[{prev}][{idx + 1}:v]overlay=0:0:enable='between(t,{t0},{t1})'[{nxt}]")
-        prev = nxt
-    filters.append(f"[{prev}]format=yuv420p[vout]")
+    try:
+        out = subprocess.check_output(cmd, text=True, stderr=subprocess.DEVNULL).strip()
+        return max(0.0, float(out))
+    except Exception:
+        return 0.0
 
-    cmd += [
+
+def concat_videos_safe(
+    clip_paths: Iterable[str | Path],
+    out_path: str | Path,
+    width: int = 1080,
+    height: int = 1920,
+    fps: int = 30,
+    audio_mp3: str | Path | None = None,
+) -> Path:
+    """Concatenate clips reliably using filter_complex re-encoding so mixed streams never fail."""
+    ffmpeg = ensure_ffmpeg()
+    valid_clips = [Path(c) for c in clip_paths if c and Path(c).is_file() and Path(c).stat().st_size > 1024]
+    if not valid_clips:
+        raise RuntimeError("No valid video clips available for concatenation")
+
+    out_file = Path(out_path)
+    out_file.parent.mkdir(parents=True, exist_ok=True)
+
+    cmd: list[str] = [ffmpeg, "-y"]
+    for clip in valid_clips:
+        cmd.extend(["-i", str(clip)])
+
+    has_external_audio = bool(audio_mp3 and Path(audio_mp3).is_file() and Path(audio_mp3).stat().st_size > 1024)
+    if has_external_audio:
+        cmd.extend(["-i", str(audio_mp3)])
+
+    filter_parts: list[str] = []
+    concat_inputs: list[str] = []
+    for idx in range(len(valid_clips)):
+        filter_parts.append(
+  f"[{idx}:v]scale={width}:{height}:force_original_aspect_ratio=decrease,"
+  f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:black,setsar=1,fps={fps},format=yuv420p[v{idx}]"
+        )
+        if not has_external_audio:
+  filter_parts.append(f"anullsrc=r=44100:cl=stereo[a{idx}]")
+  concat_inputs.append(f"[v{idx}][a{idx}]")
+        else:
+  concat_inputs.append(f"[v{idx}]")
+
+    if has_external_audio:
+        v_concat = "".join(concat_inputs) + f"concat=n={len(valid_clips)}:v=1:a=0[vout]"
+        audio_idx = len(valid_clips)
+        filter_parts.append(v_concat)
+        filter_parts.append(f"[{audio_idx}:a]aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo[aout]")
+    else:
+        filter_parts.append("".join(concat_inputs) + f"concat=n={len(valid_clips)}:v=1:a=1[vout][aout]")
+
+    cmd.extend([
         "-filter_complex",
-        ";".join(filters),
+        ";".join(filter_parts),
         "-map",
         "[vout]",
         "-map",
-        f"{audio_idx}:a",
-        "-t",
-        str(duration),
+        "[aout]",
         "-c:v",
         "libx264",
         "-preset",
         "veryfast",
-        "-r",
-        "30",
+        "-crf",
+        "22",
+        "-pix_fmt",
+        "yuv420p",
         "-c:a",
         "aac",
+        "-b:a",
+        "128k",
         "-ar",
         "44100",
         "-ac",
         "2",
-        body_mp4,
-    ]
-    subprocess.run(cmd, check=True)
+        "-movflags",
+        "+faststart",
+        str(out_file),
+    ])
 
-    concat_list = TEMP_DIR / f"{prefix}_concat.txt"
-    concat_list.write_text(
-        f"file '{intro_mp4}'\nfile '{body_mp4}'\nfile '{outro_mp4}'\nfile '{cta_mp4}'\n",
-        encoding="utf-8",
-    )
-    subprocess.run(
-        ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat_list), "-c", "copy", final_mp4],
-        check=True,
-    )
-    return final_mp4
+    logger.info("Running safe FFmpeg concat -> %s", out_file)
+    subprocess.run(cmd, check=True)
+    if not out_file.is_file() or out_file.stat().st_size < 1024:
+        raise RuntimeError(f"Concat output failed or empty: {out_file}")
+    return out_file
