@@ -1,24 +1,20 @@
-name: "Video Generator (Production Ready)"
+name: "2️⃣ Video Generator (Premium)"
 
 on:
   workflow_dispatch:
     inputs:
       video_mode:
-        description: "Kaunsa video banana hai?"
+        description: "Mode"
         type: choice
         required: true
         default: "story"
-        options:
-          - "story"
-          - "short"
-          - "long"
+        options: ["story", "short", "long"]
 
 permissions:
   contents: write
 
 jobs:
   build_video:
-    name: "🎥 Generate ${{ inputs.video_mode }} Video"
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -27,9 +23,12 @@ jobs:
       # Telegram
       TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_API_REPORT_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_API_REPORT_CHAT_ID }}
-      # APIs
+      # AI & Voices
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+      ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+      ELEVENLABS_VOICE_ID: ${{ secrets.ELEVENLABS_VOICE_ID }}
+      # Media
       PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
       # GDrive
       GDRIVE_CLIENT_ID: ${{ secrets.GDRIVE_CLIENT_ID }}
@@ -52,13 +51,17 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends ffmpeg fonts-noto-core fonts-noto-color-emoji >/dev/null
+          mkdir -p fonts
+          wget -q -O fonts/NotoSansArabic-Bold.ttf "https://github.com/googlefonts/noto-fonts/raw/main/hinted/ttf/NotoSansArabic/NotoSansArabic-Bold.ttf"
+          wget -q -O fonts/NotoSansDevanagari-Bold.ttf "https://github.com/googlefonts/noto-fonts/raw/main/hinted/ttf/NotoSansDevanagari/NotoSansDevanagari-Bold.ttf"
+          wget -q -O fonts/NotoSans-Bold.ttf "https://github.com/googlefonts/noto-fonts/raw/main/hinted/ttf/NotoSans/NotoSans-Bold.ttf"
 
       - name: "📦 Install Python Libraries"
         run: |
           python -m pip install --upgrade pip
           pip install --quiet requests Pillow edge-tts google-api-python-client google-auth-oauthlib
 
-      - name: "🎬 Run Production Pipeline"
+      - name: "🎬 Run Premium Pipeline"
         run: |
           python -c "from engine12.production_pipeline import run_production; import os; run_production(os.getenv('VIDEO_MODE'))"
 
@@ -71,7 +74,7 @@ jobs:
             [ -s "$mp4" ] || continue
             curl -fsS --max-time 300 -X POST "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendVideo" \
               -F "chat_id=${TELEGRAM_CHAT_ID}" \
-              -F "caption=✅ $(basename "$mp4") | Sawaj Studio" \
+              -F "caption=✅ Premium $(basename "$mp4") | Sawaj Studio" \
               -F "supports_streaming=true" \
               -F "video=@${mp4}"
           done
