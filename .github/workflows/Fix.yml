@@ -1,24 +1,22 @@
-name: "🛠️ Sawaj Studio - Fix & Repair Repository"
+name: "🌳 Sawaj Studio - Folder Status & Tree Checker"
 
 on:
   workflow_dispatch:
     inputs:
-      send_tree_telegram:
-        description: "Fix ke baad folder structure Telegram par bhejein?"
+      send_telegram:
+        description: "Telegram par numbered folder structure bhejein?"
         type: boolean
         required: false
         default: true
 
-permissions:
-  contents: write
-
 jobs:
-  fix_repository:
-    name: "🔧 Repair Missing & Broken Files"
+  check_folder_status:
+    name: "🔢 Generate Numbered Folder Tree"
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
     env:
       PYTHONPATH: "${{ github.workspace }}"
+      SEND_TELEGRAM: "${{ inputs.send_telegram }}"
       TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_API_REPORT_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_API_REPORT_CHAT_ID }}
 
@@ -33,158 +31,93 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: "🛠️ Fix Folders, Packages & Core Files"
+      - name: "🔢 Build & Send Numbered Folder Tree"
         shell: bash
         run: |
           set -Eeuo pipefail
-          python - <<'PY'
-          import ast
-          from pathlib import Path
-
-          packages = [
-              "ai_text", "arabic", "color", "config", "cta_3_to_5sec", "emoji",
-              "engine", "english", "error_monitor", "gdrive_upload", "hindi",
-              "intro_3_to_5sec", "islamic_data", "logo", "long_3_to_10min",
-              "outro_3_to_5sec", "short_1_to_2min", "stock_media",
-              "story_50_to_55sec", "tts_voice", "video_main"
-          ]
-          for pkg in packages:
-              p = Path(pkg)
-              p.mkdir(parents=True, exist_ok=True)
-              init_f = p / "__init__.py"
-              if not init_f.exists() or init_f.stat().st_size == 0:
-                  init_f.write_text("# package init\n", encoding="utf-8")
-
-          defaults = {
-              "requirements.txt": (
-                  "requests\nedge-tts\ngoogle-api-python-client\ngoogle-auth-httplib2\n"
-                  "google-auth-oauthlib\nPillow\nmutagen\nnumpy\nPyYAML\narabic-reshaper\npython-bidi\n"
-              ),
-              "config/paths.py": (
-                  "from pathlib import Path\n\n"
-                  "ROOT_DIR = Path(__file__).resolve().parents[1]\n"
-                  "CONFIG_DIR = ROOT_DIR / 'config'\nARABIC_DIR = ROOT_DIR / 'arabic'\n"
-                  "ENGLISH_DIR = ROOT_DIR / 'english'\nHINDI_DIR = ROOT_DIR / 'hindi'\n"
-                  "LOGO_DIR = ROOT_DIR / 'logo'\nEMOJI_DIR = ROOT_DIR / 'emoji'\n"
-                  "COLOR_DIR = ROOT_DIR / 'color'\nENGINE_DIR = ROOT_DIR / 'engine'\n"
-                  "TEMP_DIR = ENGINE_DIR / 'temp'\nLOGS_DIR = ENGINE_DIR / 'logs'\n\n"
-                  "def track_used(rel_path: str):\n"
-                  "    try:\n"
-                  "        LOGS_DIR.mkdir(parents=True, exist_ok=True)\n"
-                  "        log_file = LOGS_DIR / 'used_files.log'\n"
-                  "        existing = set(log_file.read_text(encoding='utf-8').splitlines()) if log_file.exists() else set()\n"
-                  "        if rel_path not in existing:\n"
-                  "            with log_file.open('a', encoding='utf-8') as f:\n"
-                  "                f.write(rel_path + '\\n')\n"
-                  "    except Exception:\n"
-                  "        pass\n\n"
-                  "def ensure_runtime_dirs():\n"
-                  "    for d in (TEMP_DIR, LOGS_DIR, ARABIC_DIR, ENGLISH_DIR, HINDI_DIR, EMOJI_DIR, LOGO_DIR):\n"
-                  "        d.mkdir(parents=True, exist_ok=True)\n"
-                  "    track_used('config/paths.py')\n"
-              ),
-              "config/settings.py": (
-                  "import os\nfrom config.paths import track_used\n\n"
-                  "track_used('config/settings.py')\n"
-                  "APP_NAME = 'Sawaj Studio'\nTIMEZONE = 'Asia/Kolkata'\n"
-                  "DEFAULT_LANG = 'trilingual'\nDEFAULT_VOICE_LANG = 'hindi'\n"
-                  "SEND_TELEGRAM = os.getenv('SEND_TELEGRAM', 'true').strip().lower() == 'true'\n\n"
-                  "MODE_SPECS = {\n"
-                  "    'long': {'width': 1920, 'height': 1080, 'fps': 24, 'crf': 22, 'min_sec': 180.0, 'max_sec': 600.0},\n"
-                  "    'short': {'width': 1080, 'height': 1920, 'fps': 24, 'crf': 22, 'min_sec': 60.0, 'max_sec': 120.0},\n"
-                  "    'story': {'width': 1080, 'height': 1920, 'fps': 24, 'crf': 22, 'min_sec': 50.0, 'max_sec': 55.0},\n"
-                  "}\n"
-              ),
-              "engine/state/used_history.json": '{\n  "videos": [],\n  "hadiths": []\n}\n',
-          }
-
-          for rel, content in defaults.items():
-              target = Path(rel)
-              target.parent.mkdir(parents=True, exist_ok=True)
-              needs_write = (not target.exists()) or (target.stat().st_size < 10)
-              if not needs_write and target.suffix == ".py":
-                  try:
-                      ast.parse(target.read_text(encoding="utf-8"))
-                  except SyntaxError:
-                      needs_write = True
-              if needs_write:
-                  target.write_text(content, encoding="utf-8")
-                  print("Fixed:", rel)
-
-          broken = []
-          for py_file in Path(".").rglob("*.py"):
-              if any(part in {".git", "__pycache__", ".venv", "venv"} for part in py_file.parts):
-                  continue
-              try:
-                  ast.parse(py_file.read_text(encoding="utf-8"))
-              except SyntaxError as exc:
-                  broken.append(f"{py_file}: {exc}")
-
-          if broken:
-              print("Syntax issues found:")
-              for item in broken:
-                  print(" -", item)
-          else:
-              print("All Python files passed syntax check.")
-          PY
-
-      - name: "💾 Commit Fixed Files"
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          git config user.name "Sawaj Studio Bot"
-          git config user.email "bot@users.noreply.github.com"
-          git add -A
-          if ! git diff --staged --quiet; then
-            git commit -m "fix: repair repository folders and core files"
-            git pull --rebase --autostash || true
-            git push
-          else
-            echo "Koi naya badlav nahi mila."
-          fi
-
-      - name: "🌳 Send Folder Structure to Telegram"
-        if: ${{ !cancelled() && inputs.send_tree_telegram }}
-        shell: bash
-        run: |
-          set +e
-          if [ -z "${TELEGRAM_TOKEN:-}" ] || [ -z "${TELEGRAM_CHAT_ID:-}" ]; then
-            exit 0
-          fi
           python - <<'PY'
           import html, json, os, urllib.request
           from pathlib import Path
 
-          token = os.environ["TELEGRAM_TOKEN"]
-          chat_id = os.environ["TELEGRAM_CHAT_ID"]
+          root = Path(".")
           ignore_dirs = {".git", "__pycache__", ".pytest_cache", ".venv", "venv", "node_modules"}
+
           lines = ["Development/"]
 
-          def walk_dir(directory: Path, prefix: str = ""):
+          def walk_dir(directory: Path, prefix: str = "", num_prefix: str = ""):
               entries = sorted(
                   [x for x in directory.iterdir() if x.name not in ignore_dirs],
                   key=lambda x: (not x.is_dir(), x.name.lower()),
               )
-              for idx, item in enumerate(entries):
-                  is_last = idx == len(entries) - 1
+              for idx, item in enumerate(entries, 1):
+                  is_last = idx == len(entries)
                   connector = "└── " if is_last else "├── "
-                  safe_name = html.escape(item.name + ("/" if item.is_dir() else ""))
-                  lines.append(f"{prefix}{connector}{safe_name}")
-                  if item.is_dir():
-                      ext = "    " if is_last else "│   "
-                      walk_dir(item, prefix + ext)
+                  cur_num = f"{num_prefix}.{idx}" if num_prefix else f"{idx}"
 
-          walk_dir(Path("."))
-          text = "<b>🛠️ Repo Fixed — Folder Structure</b>\n<pre>" + "\n".join(lines[:140]) + "</pre>"
-          payload = json.dumps({"chat_id": chat_id, "text": text, "parse_mode": "HTML"}).encode("utf-8")
-          req = urllib.request.Request(
-              f"https://api.telegram.org/bot{token}/sendMessage",
-              data=payload,
-              headers={"Content-Type": "application/json"},
-              method="POST",
-          )
-          try:
-              urllib.request.urlopen(req, timeout=20)
-          except Exception as exc:
-              print("Telegram error:", exc)
+                  if item.is_dir():
+                      numbered_name = f"{item.name}{cur_num}/"
+                      lines.append(f"{prefix}{connector}{html.escape(numbered_name)}")
+                      ext = "    " if is_last else "│   "
+                      walk_dir(item, prefix + ext, cur_num)
+                  else:
+                      if item.suffix:
+                          stem = item.name[:-len(item.suffix)]
+                          numbered_name = f"{stem}{cur_num}{item.suffix}"
+                      else:
+                          numbered_name = f"{item.name}{cur_num}"
+                      lines.append(f"{prefix}{connector}{html.escape(numbered_name)}")
+
+          walk_dir(root)
+          full_tree = "\n".join(lines)
+          print(full_tree)
+
+          Path("engine/logs").mkdir(parents=True, exist_ok=True)
+          out_txt = Path("engine/logs/numbered_folder_tree.txt")
+          out_txt.write_text(full_tree, encoding="utf-8")
+
+          send_tg = os.getenv("SEND_TELEGRAM", "true").lower() == "true"
+          token = (os.getenv("TELEGRAM_TOKEN") or "").strip()
+          chat_id = (os.getenv("TELEGRAM_CHAT_ID") or "").strip()
+
+          if send_tg and token and chat_id:
+              chunks, cur, cur_len = [], [], 0
+              for line in lines:
+                  add_len = len(line) + 1
+                  if cur and cur_len + add_len > 3800:
+                      chunks.append("\n".join(cur))
+                      cur = [line]
+                      cur_len = add_len
+                  else:
+                      cur.append(line)
+                      cur_len += add_len
+              if cur:
+                  chunks.append("\n".join(cur))
+
+              for i, part in enumerate(chunks, 1):
+                  text = f"<b>🔢 Numbered Folder Tree ({i}/{len(chunks)})</b>\n<pre>{part}</pre>"
+                  payload = json.dumps({
+                      "chat_id": chat_id,
+                      "text": text,
+                      "parse_mode": "HTML",
+                  }).encode("utf-8")
+                  req = urllib.request.Request(
+                      f"https://api.telegram.org/bot{token}/sendMessage",
+                      data=payload,
+                      headers={"Content-Type": "application/json"},
+                      method="POST",
+                  )
+                  try:
+                      with urllib.request.urlopen(req, timeout=20) as resp:
+                          print("Telegram numbered tree sent:", resp.status)
+                  except Exception as exc:
+                      print("Telegram send error:", exc)
           PY
+
+      - name: "📦 Upload Numbered Tree Artifact"
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: numbered-folder-tree-${{ github.run_number }}
+          path: engine/logs/numbered_folder_tree.txt
+          if-no-files-found: warn
+          retention-days: 7
