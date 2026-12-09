@@ -3,3 +3,7 @@ __pycache__/
 _unused_archive/
 repair_report.md
 repair_summary.json
+*.class
+output/
+*.mp4
+.env

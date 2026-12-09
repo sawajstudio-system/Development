@@ -40,3 +40,11 @@ def run_mode_pipeline(
     )
     result["live_send"] = bool(live_send)
     return result
+
+
+# === SAWAJ_STRICT_ONLINE_V2 ===
+from engine12.online_pipeline import run_online_mode
+
+
+def execute_live_mode(mode: str, duration_sec: int, width: int, height: int):
+    return run_online_mode(mode=mode, duration_sec=duration_sec, width=width, height=height)
