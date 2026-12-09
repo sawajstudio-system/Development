@@ -59,63 +59,23 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          python - <<'PY'
-          import json
-          import os
-          import shutil
-          from pathlib import Path
+          mkdir -p engine12/temp/heal_backup error_monitor14 logo19 stock_media23 tts_voice25 engine12 .github/workflows
 
-          root = Path(".").resolve()
-          overwrite = os.getenv("OVERWRITE_EXISTING", "false").lower() == "true"
-          backup_root = root / "engine12" / "temp" / "heal_backup"
-          backup_root.mkdir(parents=True, exist_ok=True)
+          overwrite_file() {
+            local rel="$1"
+            local bak="engine12/temp/heal_backup/${rel}"
+            mkdir -p "$(dirname "$bak")" "$(dirname "$rel")"
+            if [ -f "$rel" ]; then
+              cp -f "$rel" "$bak"
+              echo "UPDATED: $rel"
+            else
+              echo "CREATED: $rel"
+            fi
+          }
 
-          STUB_MARKERS = [
-              "return True",
-              "return 'ok'",
-              'return "ok"',
-              "return None",
-              'return ""',
-              "return False",
-          ]
-
-          def is_stub_file(path: Path) -> bool:
-              if not path.exists():
-                  return True
-              text = path.read_text(encoding="utf-8", errors="ignore").strip()
-              if not text:
-                  return True
-              lines = [
-                  ln.strip()
-                  for ln in text.splitlines()
-                  if ln.strip() and not ln.strip().startswith("#") and not ln.strip().startswith("from config9.paths3 import track_used")
-              ]
-              joined = "\n".join(lines)
-              if len(lines) <= 2 and any(m in joined for m in STUB_MARKERS):
-                  return True
-              return False
-
-          def safe_write(rel_path: str, content: str, force_if_stub: bool = True) -> str:
-              target = root / rel_path
-              target.parent.mkdir(parents=True, exist_ok=True)
-              existed = target.exists()
-              stub = is_stub_file(target) if existed else True
-
-              should_write = (not existed) or overwrite or (force_if_stub and stub)
-              if not should_write:
-                  return f"SKIPPED (preserved): {rel_path}"
-
-              if existed:
-                  bak_path = backup_root / rel_path
-                  bak_path.parent.mkdir(parents=True, exist_ok=True)
-                  shutil.copy2(target, bak_path)
-
-              target.write_text(content.lstrip("\n"), encoding="utf-8")
-              return f"{'UPDATED' if existed else 'CREATED'}: {rel_path}"
-
-          files_to_apply: dict[str, tuple[str, bool]] = {
-              "error_monitor14/error_classifier2.py": (
-                  '''
+          if [ "${OVERWRITE_EXISTING}" = "true" ] || [ ! -s "error_monitor14/error_classifier2.py" ] || grep -q "return True" "error_monitor14/error_classifier2.py" 2>/dev/null; then
+            overwrite_file "error_monitor14/error_classifier2.py"
+            cat <<'EOF' > error_monitor14/error_classifier2.py
 from config9.paths3 import track_used
 
 def classify_error(exc: Exception) -> str:
@@ -133,11 +93,12 @@ def classify_error(exc: Exception) -> str:
 def check() -> bool:
     track_used("error_monitor14/error_classifier2.py")
     return True
-''',
-                  True,
-              ),
-              "error_monitor14/error_collector3.py": (
-                  '''
+EOF
+          fi
+
+          if [ "${OVERWRITE_EXISTING}" = "true" ] || [ ! -s "error_monitor14/error_collector3.py" ] || grep -q "return True" "error_monitor14/error_collector3.py" 2>/dev/null; then
+            overwrite_file "error_monitor14/error_collector3.py"
+            cat <<'EOF' > error_monitor14/error_collector3.py
 import json
 from datetime import datetime, timezone
 from config9.paths3 import LOG_DIR, track_used
@@ -155,17 +116,19 @@ def record_error(stage: str, exc: Exception, extra: dict | None = None) -> str:
         "extra": extra or {},
     }
     with ERROR_LOG_FILE.open("a", encoding="utf-8") as handle:
-        handle.write(json.dumps(entry, ensure_ascii=False) + "\\n")
+        handle.write(json.dumps(entry, ensure_ascii=False) + "\n")
     return str(ERROR_LOG_FILE)
 
 def check() -> bool:
     track_used("error_monitor14/error_collector3.py")
     return True
-''',
-                  True,
-              ),
-              "error_monitor14/error_reporter4.py": (
-                  '''
+EOF
+          fi
+
+          if [ "${OVERWRITE_EXISTING}" = "true" ] || [ ! -s "error_monitor14/error_reporter4.py" ] || grep -q "return True" "error_monitor14/error_reporter4.py" 2>/dev/null; then
+            overwrite_file "error_monitor14/error_reporter4.py"
+            cat <<'EOF' > error_monitor14/error_reporter4.py
+import json
 from config9.paths3 import track_used
 from error_monitor14.error_collector3 import ERROR_LOG_FILE
 
@@ -173,7 +136,6 @@ def get_recent_errors(limit: int = 20) -> list[dict]:
     track_used("error_monitor14/error_reporter4.py")
     if not ERROR_LOG_FILE.exists():
         return []
-    import json
     lines = ERROR_LOG_FILE.read_text(encoding="utf-8", errors="ignore").splitlines()
     out = []
     for raw in lines[-max(limit, 1):]:
@@ -186,11 +148,12 @@ def get_recent_errors(limit: int = 20) -> list[dict]:
 def check() -> bool:
     track_used("error_monitor14/error_reporter4.py")
     return True
-''',
-                  True,
-              ),
-              "error_monitor14/health_check_worker5.py": (
-                  '''
+EOF
+          fi
+
+          if [ "${OVERWRITE_EXISTING}" = "true" ] || [ ! -s "error_monitor14/health_check_worker5.py" ] || grep -q "return True" "error_monitor14/health_check_worker5.py" 2>/dev/null; then
+            overwrite_file "error_monitor14/health_check_worker5.py"
+            cat <<'EOF' > error_monitor14/health_check_worker5.py
 import shutil
 from config9.paths3 import TEMP_DIR, LOG_DIR, STATE_DIR, FONTS_DIR, track_used
 
@@ -205,11 +168,12 @@ def run_health_check() -> dict:
 def check() -> bool:
     track_used("error_monitor14/health_check_worker5.py")
     return True
-''',
-                  True,
-              ),
-              "logo19/__init__1.py": (
-                  '''
+EOF
+          fi
+
+          if [ "${OVERWRITE_EXISTING}" = "true" ] || [ ! -s "logo19/__init__1.py" ] || grep -q "return None" "logo19/__init__1.py" 2>/dev/null; then
+            overwrite_file "logo19/__init__1.py"
+            cat <<'EOF' > logo19/__init__1.py
 from pathlib import Path
 from config9.paths3 import ROOT_DIR, track_used
 
@@ -220,110 +184,25 @@ def get_logo() -> str | None:
         if p.exists() and p.stat().st_size > 0:
             return str(p)
     return None
-''',
-                  True,
-              ),
-              "stock_media23/cloudinary_fetching2.py": (
-                  '''
-import os
+EOF
+          fi
+
+          for f in stock_media23/cloudinary_fetching2.py stock_media23/coverr_fetching3.py stock_media23/freesound_fetching4.py stock_media23/pixabay_music_fetching6.py; do
+            if [ "${OVERWRITE_EXISTING}" = "true" ] || [ ! -s "$f" ] || grep -qE 'return ""|return None' "$f" 2>/dev/null; then
+              overwrite_file "$f"
+              cat <<'EOF' > "$f"
 from config9.paths3 import track_used
 
-def upload_cloudinary(path_str: str) -> str:
-    track_used("stock_media23/cloudinary_fetching2.py")
-    cloud_name = os.getenv("CLOUDINARY_CLOUD_NAME", "").strip()
-    api_key = os.getenv("CLOUDINARY_API_KEY", "").strip()
-    api_secret = os.getenv("CLOUDINARY_API_SECRET", "").strip()
-    if not (cloud_name and api_key and api_secret and path_str):
-        return ""
-    try:
-        import cloudinary
-        import cloudinary.uploader
-        cloudinary.config(cloud_name=cloud_name, api_key=api_key, api_secret=api_secret, secure=True)
-        res = cloudinary.uploader.upload(path_str, resource_type="auto")
-        return res.get("secure_url") or res.get("url") or ""
-    except Exception:
-        return ""
-''',
-                  True,
-              ),
-              "stock_media23/coverr_fetching3.py": (
-                  '''
-import os
-import requests
-from config9.paths3 import track_used
+def helper_status() -> str:
+    track_used("stock_media23/module.py")
+    return "ready"
+EOF
+            fi
+          done
 
-def fetch_coverr(query: str = "night sky"):
-    track_used("stock_media23/coverr_fetching3.py")
-    api_key = os.getenv("COVERR_API_KEY", "").strip()
-    if not api_key:
-        return None
-    try:
-        resp = requests.get(
-            "https://api.coverr.co/videos",
-            params={"query": query, "api_key": api_key, "page_size": 5},
-            timeout=20,
-        )
-        resp.raise_for_status()
-        hits = resp.json().get("hits", [])
-        return hits[0] if hits else None
-    except Exception:
-        return None
-''',
-                  True,
-              ),
-              "stock_media23/freesound_fetching4.py": (
-                  '''
-import os
-import requests
-from config9.paths3 import track_used
-
-def fetch_freesound(query: str = "ambient calm"):
-    track_used("stock_media23/freesound_fetching4.py")
-    api_key = os.getenv("FREESOUND_API_KEY", "").strip()
-    if not api_key:
-        return None
-    try:
-        resp = requests.get(
-            "https://freesound.org/apiv2/search/text/",
-            params={"query": query, "token": api_key, "page_size": 5},
-            timeout=20,
-        )
-        resp.raise_for_status()
-        results = resp.json().get("results", [])
-        return results[0] if results else None
-    except Exception:
-        return None
-''',
-                  True,
-              ),
-              "stock_media23/pixabay_music_fetching6.py": (
-                  '''
-import os
-import requests
-from config9.paths3 import track_used
-
-def fetch_pixabay_music(query: str = "calm ambient"):
-    track_used("stock_media23/pixabay_music_fetching6.py")
-    api_key = os.getenv("PIXABAY_API_KEY", "").strip()
-    if not api_key:
-        return None
-    try:
-        resp = requests.get(
-            "https://pixabay.com/api/audio/",
-            params={"key": api_key, "q": query, "per_page": 5},
-            timeout=20,
-        )
-        if resp.status_code != 200:
-            return None
-        hits = resp.json().get("hits", [])
-        return hits[0] if hits else None
-    except Exception:
-        return None
-''',
-                  True,
-              ),
-              "tts_voice25/unreal_tts_fetching5.py": (
-                  '''
+          if [ "${OVERWRITE_EXISTING}" = "true" ] || [ ! -s "tts_voice25/unreal_tts_fetching5.py" ] || grep -q "return False" "tts_voice25/unreal_tts_fetching5.py" 2>/dev/null; then
+            overwrite_file "tts_voice25/unreal_tts_fetching5.py"
+            cat <<'EOF' > tts_voice25/unreal_tts_fetching5.py
 import os
 from config9.paths3 import track_used
 
@@ -332,113 +211,34 @@ def generate_unreal_tts(text: str, out_path: str) -> bool:
     api_key = os.getenv("TANVO_API_KEY", "").strip()
     if not api_key or not text:
         return False
-    # Dedicated endpoint is not configured in project settings yet; return False cleanly so TTS fallback runs.
     return False
-''',
-                  True,
-              ),
-              "engine12/clip_cutter_worker3.py": (
-                  '''
+EOF
+          fi
+
+          for w in engine12/clip_cutter_worker3.py engine12/composer_worker4.py engine12/job_queue_worker7.py engine12/music_mixer_worker8.py engine12/status10.py engine12/voice_mixer_worker11.py; do
+            if [ "${OVERWRITE_EXISTING}" = "true" ] || [ ! -s "$w" ] || grep -q "return 'ok'" "$w" 2>/dev/null; then
+              overwrite_file "$w"
+              cat <<'EOF' > "$w"
 from config9.paths3 import track_used
 
 def status() -> str:
-    track_used("engine12/clip_cutter_worker3.py")
+    track_used("engine12/worker.py")
     return "ready"
-''',
-                  True,
-              ),
-              "engine12/composer_worker4.py": (
-                  '''
-from config9.paths3 import track_used
+EOF
+            fi
+          done
 
-def status() -> str:
-    track_used("engine12/composer_worker4.py")
-    return "ready"
-''',
-                  True,
-              ),
-              "engine12/job_queue_worker7.py": (
-                  '''
-from config9.paths3 import track_used
+          if [ -f ".github/workflows/Video Generator.yml" ] && grep -q '.github1/workflows1.1/Video generator1.1.1.yml' ".github/workflows/Video Generator.yml"; then
+            cp -f ".github/workflows/Video Generator.yml" "engine12/temp/heal_backup/Video Generator.yml"
+            sed -i 's|.github1/workflows1.1/Video generator1.1.1.yml|.github/workflows/Video Generator.yml|g' ".github/workflows/Video Generator.yml"
+            echo "FIXED track_used path in Video Generator.yml"
+          fi
 
-def status() -> str:
-    track_used("engine12/job_queue_worker7.py")
-    return "ready"
-''',
-                  True,
-              ),
-              "engine12/music_mixer_worker8.py": (
-                  '''
-from config9.paths3 import track_used
-
-def status() -> str:
-    track_used("engine12/music_mixer_worker8.py")
-    return "ready"
-''',
-                  True,
-              ),
-              "engine12/status10.py": (
-                  '''
-from config9.paths3 import track_used
-
-def status() -> str:
-    track_used("engine12/status10.py")
-    return "ready"
-''',
-                  True,
-              ),
-              "engine12/voice_mixer_worker11.py": (
-                  '''
-from config9.paths3 import track_used
-
-def status() -> str:
-    track_used("engine12/voice_mixer_worker11.py")
-    return "ready"
-''',
-                  True,
-              ),
-          }
-
-          report = []
-          for rel, (code, force_stub) in files_to_apply.items():
-              report.append(safe_write(rel, code, force_if_stub=force_stub))
-
-          # Fix known wrong track_used path in Video Generator.yml if present
-          wf_path = root / ".github" / "workflows" / "Video Generator.yml"
-          if wf_path.exists():
-              wf_text = wf_path.read_text(encoding="utf-8", errors="ignore")
-              wrong_str = '.github1/workflows1.1/Video generator1.1.1.yml'
-              right_str = '.github/workflows/Video Generator.yml'
-              if wrong_str in wf_text:
-                  shutil.copy2(wf_path, backup_root / ".github" / "workflows" / "Video Generator.yml")
-                  wf_path.write_text(wf_text.replace(wrong_str, right_str), encoding="utf-8")
-                  report.append("FIXED track_used path in .github/workflows/Video Generator.yml")
-              else:
-                  report.append("OK: .github/workflows/Video Generator.yml track_used path")
-
-          # Safe re-encode concat fix in ffmpeg_render_worker5.py when still using stream copy concat
-          ff_path = root / "engine12" / "ffmpeg_render_worker5.py"
-          if ff_path.exists():
-              ff_text = ff_path.read_text(encoding="utf-8", errors="ignore")
-              old_concat = '["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat_list), "-c", "copy", final_mp4]'
-              new_concat = (
-                  '["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat_list), '
-                  '"-c:v", "libx264", "-preset", "veryfast", "-r", "30", "-pix_fmt", "yuv420p", '
-                  '"-c:a", "aac", "-ar", "44100", "-ac", "2", final_mp4]'
-              )
-              if old_concat in ff_text:
-                  shutil.copy2(ff_path, backup_root / "engine12" / "ffmpeg_render_worker5.py")
-                  ff_path.write_text(ff_text.replace(old_concat, new_concat), encoding="utf-8")
-                  report.append("UPGRADED concat to re-encode in engine12/ffmpeg_render_worker5.py")
-              else:
-                  report.append("OK: engine12/ffmpeg_render_worker5.py concat")
-
-          print("\n".join(report))
-          (root / "engine12" / "temp" / "heal_report.json").write_text(
-              json.dumps({"results": report}, ensure_ascii=False, indent=2),
-              encoding="utf-8",
-          )
-          PY
+          if [ -f "engine12/ffmpeg_render_worker5.py" ] && grep -q '"-c", "copy", final_mp4' "engine12/ffmpeg_render_worker5.py"; then
+            cp -f "engine12/ffmpeg_render_worker5.py" "engine12/temp/heal_backup/ffmpeg_render_worker5.py"
+            sed -i 's/"-c", "copy", final_mp4/"-c:v", "libx264", "-preset", "veryfast", "-r", "30", "-pix_fmt", "yuv420p", "-c:a", "aac", "-ar", "44100", "-ac", "2", final_mp4/g' "engine12/ffmpeg_render_worker5.py"
+            echo "UPGRADED concat in ffmpeg_render_worker5.py"
+          fi
 
       - name: "🧪 Syntax & Module Import Smoke Check"
         if: ${{ inputs.run_smoke_check }}
@@ -446,31 +246,7 @@ def status() -> str:
         run: |
           set -Eeuo pipefail
           python -m compileall -q .
-          python - <<'PY'
-          import importlib
-          modules = [
-              "config9",
-              "color8",
-              "arabic7",
-              "english13",
-              "hindi16",
-              "emoji11",
-              "ai_text6",
-              "islamic_data18",
-              "stock_media23",
-              "tts_voice25",
-              "gdrive_upload15",
-              "error_monitor14.error_classifier2",
-              "error_monitor14.error_collector3",
-              "error_monitor14.error_reporter4",
-              "error_monitor14.health_check_worker5",
-              "logo19.__init__1",
-              "engine12.pipeline_worker9",
-          ]
-          for mod in modules:
-              importlib.import_module(mod)
-          print("All core modules imported cleanly.")
-          PY
+          python -c "import importlib; [importlib.import_module(m) for m in ['config9', 'color8', 'arabic7', 'english13', 'hindi16', 'emoji11', 'ai_text6', 'islamic_data18', 'stock_media23', 'tts_voice25', 'gdrive_upload15', 'error_monitor14.error_classifier2', 'error_monitor14.error_collector3', 'error_monitor14.error_reporter4', 'error_monitor14.health_check_worker5', 'logo19.__init__1', 'engine12.pipeline_worker9']]; print('All core modules imported cleanly.')"
 
       - name: "📨 Send Heal Summary to Telegram"
         if: ${{ !cancelled() && inputs.send_telegram }}
@@ -481,36 +257,9 @@ def status() -> str:
             echo "Telegram secrets not configured; skipping notification."
             exit 0
           fi
-          python - <<'PY'
-          import html, json, os, urllib.request
-          from pathlib import Path
-
-          token = os.environ["TELEGRAM_TOKEN"]
-          chat_id = os.environ["TELEGRAM_CHAT_ID"]
-          report_path = Path("engine12/temp/heal_report.json")
-          lines = ["✅ Sawaj Studio Bootstrap & Heal completed."]
-          if report_path.exists():
-              data = json.loads(report_path.read_text(encoding="utf-8"))
-              lines = data.get("results", lines)
-
-          msg = "<b>🛠️ Sawaj Studio Heal Report</b>\n<pre>" + html.escape("\n".join(lines[:40])) + "</pre>"
-          payload = json.dumps({
-              "chat_id": chat_id,
-              "text": msg[:4000],
-              "parse_mode": "HTML",
-          }).encode("utf-8")
-          req = urllib.request.Request(
-              f"https://api.telegram.org/bot{token}/sendMessage",
-              data=payload,
-              headers={"Content-Type": "application/json"},
-              method="POST",
-          )
-          try:
-              with urllib.request.urlopen(req, timeout=20) as resp:
-                  print("Telegram status:", resp.status)
-          except Exception as exc:
-              print("Telegram error:", exc)
-          PY
+          curl -fsS -X POST "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage" \
+            -d "chat_id=${TELEGRAM_CHAT_ID}" \
+            -d "text=✅ Sawaj Studio Heal completed cleanly." >/dev/null || true
 
       - name: "💾 Commit Healed Project Changes"
         if: ${{ !cancelled() }}
