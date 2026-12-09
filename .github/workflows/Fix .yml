@@ -1,20 +1,16 @@
-name: "🛠️ Sawaj Studio Full Heal & Bootstrap"
+name: "🚀 All-in-One Video Generator (Auto Setup)"
 
 on:
   workflow_dispatch:
     inputs:
-      overwrite_existing:
-        description: "Kya pehle se bani non-stub files ko bhi update karna hai? (false = safe)"
-        type: boolean
+      video_mode:
+        description: "Kaunsa video banana hai?"
+        type: choice
         required: true
-        default: false
-      run_smoke_check:
-        description: "Kya poora syntax aur module import check chalana hai?"
-        type: boolean
-        required: true
-        default: true
+        default: "story"
+        options: ["story", "short", "long", "all"]
       send_telegram:
-        description: "Telegram par report bhejein?"
+        description: "Telegram par bhejein?"
         type: boolean
         required: false
         default: true
@@ -23,20 +19,38 @@ permissions:
   contents: write
 
 jobs:
-  heal_project:
-    name: "🧩 Complete & Fix All Project Modules"
+  build:
+    name: "🎥 Setup + Generate ${{ inputs.video_mode }}"
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
     env:
-      OVERWRITE_EXISTING: ${{ inputs.overwrite_existing }}
-      RUN_SMOKE_CHECK: ${{ inputs.run_smoke_check }}
+      VIDEO_MODE: ${{ inputs.video_mode }}
       SEND_TELEGRAM: ${{ inputs.send_telegram }}
       PYTHONPATH: "${{ github.workspace }}"
       TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_API_REPORT_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_API_REPORT_CHAT_ID }}
+      ANGES_API_KEY: ${{ secrets.ANGES_API_KEY }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      COHERE_API_KEY: ${{ secrets.COHERE_API_KEY }}
+      ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+      ELEVENLABS_VOICE_ID: ${{ secrets.ELEVENLABS_VOICE_ID }}
+      GDRIVE_CLIENT_ID: ${{ secrets.GDRIVE_CLIENT_ID }}
+      GDRIVE_CLIENT_SECRET: ${{ secrets.GDRIVE_CLIENT_SECRET }}
+      GDRIVE_REFRESH_TOKEN: ${{ secrets.GDRIVE_REFRESH_TOKEN }}
+      GDRIVE_F_STORY_ID: ${{ secrets.GDRIVE_F_STORY_ID }}
+      GDRIVE_F_SHORT_ID: ${{ secrets.GDRIVE_F_SHORT_ID }}
+      GDRIVE_F_LONG_ID: ${{ secrets.GDRIVE_F_LONG_ID }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+      NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+      PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+      POLLINATIONS_API_KEY: ${{ secrets.POLLINATIONS_API_KEY }}
 
     steps:
-      - name: "📥 Checkout Repository"
+      - name: "📥 Checkout"
         uses: actions/checkout@v4
         with:
           fetch-depth: 1
@@ -46,484 +60,1229 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: "📦 Install Dependencies"
+      - name: "⚙️ Install FFmpeg + Fonts"
+        shell: bash
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ffmpeg fonts-noto-core fonts-noto-color-emoji curl
+
+      # ============================================================
+      # 🧱 STEP: SAARI SOURCE FILES KHUD LIKHO
+      # ============================================================
+      - name: "🧱 Create All Source Files"
         shell: bash
         run: |
           set -Eeuo pipefail
+
+          mkdir -p config9 ai_text6 arabic7 color8 cta_3_to_5sec10 emoji11 engine12 \
+                   english13 error_monitor14 gdrive_upload15 hindi16 intro_3_to_5sec17 \
+                   islamic_data18 logo19 long_3_to_10min20 outro_3_to_5sec21 \
+                   short_1_to_2min22 stock_media23 story_50_to_55sec24 tts_voice25 video_main26
+
+          # ---------- config9 ----------
+          cat > config9/paths3.py <<'PY'
+from pathlib import Path
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+ENGINE_DIR = ROOT_DIR / "engine12"
+TEMP_DIR = ENGINE_DIR / "temp"
+LOG_DIR = ENGINE_DIR / "logs"
+STATE_DIR = ENGINE_DIR / "state12.1"
+FONTS_DIR = ROOT_DIR / "fonts"
+USED_LOG = LOG_DIR / "used_files.log"
+HISTORY_FILE = STATE_DIR / "used_history1.json"
+
+for folder in (TEMP_DIR, LOG_DIR, STATE_DIR, FONTS_DIR):
+    folder.mkdir(parents=True, exist_ok=True)
+
+def track_used(rel_path: str) -> None:
+    try:
+        USED_LOG.parent.mkdir(parents=True, exist_ok=True)
+        existing = set()
+        if USED_LOG.exists():
+            existing = {line.strip() for line in USED_LOG.read_text(encoding="utf-8").splitlines() if line.strip()}
+        normalized = rel_path.replace("\\", "/").lstrip("./")
+        if normalized and normalized not in existing:
+            with USED_LOG.open("a", encoding="utf-8") as handle:
+                handle.write(normalized + "\n")
+    except Exception:
+        pass
+PY
+
+          cat > config9/settings4.py <<'PY'
+import os
+
+SETTINGS = {
+    "width": 1080,
+    "height": 1920,
+    "fps": 30,
+    "hindi_voice": os.getenv("HINDI_TTS_VOICE", "hi-IN-MadhurNeural"),
+    "default_ai_provider": "gemini",
+    "brand_name": "Sawaj Studio",
+    "cta_handle": "@SawajStudio",
+}
+PY
+
+          cat > config9/__init__1.py <<'PY'
+from config9.paths3 import (
+    ROOT_DIR, ENGINE_DIR, TEMP_DIR, LOG_DIR, STATE_DIR, FONTS_DIR,
+    USED_LOG, HISTORY_FILE, track_used,
+)
+from config9.settings4 import SETTINGS
+PY
+
+          # ---------- root: font downloader ----------
+          cat > font_downloader_worker5.py <<'PY'
+import urllib.request
+from config9.paths3 import FONTS_DIR, track_used
+
+FONT_URLS = {
+    "NotoSansDevanagari-Bold.ttf": "https://github.com/googlefonts/noto-fonts/raw/main/hinted/ttf/NotoSansDevanagari/NotoSansDevanagari-Bold.ttf",
+    "NotoSansArabic-Bold.ttf": "https://github.com/googlefonts/noto-fonts/raw/main/hinted/ttf/NotoSansArabic/NotoSansArabic-Bold.ttf",
+    "NotoSans-Bold.ttf": "https://github.com/googlefonts/noto-fonts/raw/main/hinted/ttf/NotoSans/NotoSans-Bold.ttf",
+}
+
+def ensure_fonts() -> dict:
+    track_used("font_downloader_worker5.py")
+    resolved = {}
+    for filename, url in FONT_URLS.items():
+        target = FONTS_DIR / filename
+        if not target.exists() or target.stat().st_size < 1000:
+            try:
+                urllib.request.urlretrieve(url, target)
+            except Exception:
+                pass
+        resolved[filename] = str(target) if target.exists() and target.stat().st_size > 0 else ""
+    return resolved
+PY
+
+          cat > requirements4.txt <<'EOF'
+requests>=2.31.0
+edge-tts>=6.1.12
+Pillow>=10.0.0
+google-api-python-client>=2.100.0
+google-auth-httplib2>=0.1.1
+google-auth-oauthlib>=1.1.0
+cloudinary>=1.36.0
+EOF
+
+          # ---------- ai_text6 ----------
+          cat > ai_text6/__init__1.py <<'PY'
+from ai_text6.base2 import generate_script_bundle
+PY
+
+          cat > ai_text6/gemini_fetching5.py <<'PY'
+import os, requests
+from config9.paths3 import track_used
+
+def call_gemini(prompt: str) -> str:
+    track_used("ai_text6/gemini_fetching5.py")
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if not api_key:
+        return ""
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={api_key}"
+    resp = requests.post(url, json={"contents": [{"parts": [{"text": prompt}]}]}, timeout=30)
+    resp.raise_for_status()
+    data = resp.json()
+    return data["candidates"][0]["content"]["parts"][0]["text"]
+PY
+
+          cat > ai_text6/groq_fetching6.py <<'PY'
+import os, requests
+from config9.paths3 import track_used
+
+def call_groq(prompt: str) -> str:
+    track_used("ai_text6/groq_fetching6.py")
+    api_key = os.getenv("GROQ_API_KEY", "").strip()
+    if not api_key:
+        return ""
+    resp = requests.post("https://api.groq.com/openai/v1/chat/completions",
+        headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+        json={"model": "llama-3.3-70b-versatile", "messages": [{"role": "user", "content": prompt}], "temperature": 0.7},
+        timeout=30)
+    resp.raise_for_status()
+    return resp.json()["choices"][0]["message"]["content"]
+PY
+
+          cat > ai_text6/openrouter_fetching9.py <<'PY'
+import os, requests
+from config9.paths3 import track_used
+
+def call_openrouter(prompt: str) -> str:
+    track_used("ai_text6/openrouter_fetching9.py")
+    api_key = os.getenv("OPENROUTER_API_KEY", "").strip()
+    if not api_key:
+        return ""
+    resp = requests.post("https://openrouter.ai/api/v1/chat/completions",
+        headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+        json={"model": "google/gemini-2.0-flash-001", "messages": [{"role": "user", "content": prompt}]},
+        timeout=30)
+    resp.raise_for_status()
+    return resp.json()["choices"][0]["message"]["content"]
+PY
+
+          cat > ai_text6/cohere_fetching4.py <<'PY'
+import os, requests
+from config9.paths3 import track_used
+
+def call_cohere(prompt: str) -> str:
+    track_used("ai_text6/cohere_fetching4.py")
+    api_key = os.getenv("COHERE_API_KEY", "").strip()
+    if not api_key:
+        return ""
+    resp = requests.post("https://api.cohere.com/v1/chat",
+        headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+        json={"message": prompt, "model": "command-r"}, timeout=30)
+    resp.raise_for_status()
+    return resp.json().get("text", "")
+PY
+
+          cat > ai_text6/cloudflare_fetching3.py <<'PY'
+import os, requests
+from config9.paths3 import track_used
+
+def call_cloudflare(prompt: str) -> str:
+    track_used("ai_text6/cloudflare_fetching3.py")
+    account_id = os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip()
+    token = os.getenv("CLOUDFLARE_API_TOKEN", "").strip()
+    if not account_id or not token:
+        return ""
+    url = f"https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run/@cf/meta/llama-3.1-8b-instruct"
+    resp = requests.post(url, headers={"Authorization": f"Bearer {token}"}, json={"prompt": prompt}, timeout=30)
+    resp.raise_for_status()
+    return resp.json().get("result", {}).get("response", "")
+PY
+
+          cat > ai_text6/nvidia_fetching8.py <<'PY'
+import os, requests
+from config9.paths3 import track_used
+
+def call_nvidia(prompt: str) -> str:
+    track_used("ai_text6/nvidia_fetching8.py")
+    api_key = os.getenv("NVIDIA_API_KEY", "").strip()
+    if not api_key:
+        return ""
+    resp = requests.post("https://integrate.api.nvidia.com/v1/chat/completions",
+        headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+        json={"model": "meta/llama-3.1-70b-instruct", "messages": [{"role": "user", "content": prompt}]},
+        timeout=30)
+    resp.raise_for_status()
+    return resp.json()["choices"][0]["message"]["content"]
+PY
+
+          cat > ai_text6/huggingface_fetching7.py <<'PY'
+import os, requests
+from config9.paths3 import track_used
+
+def call_huggingface(prompt: str) -> str:
+    track_used("ai_text6/huggingface_fetching7.py")
+    api_key = os.getenv("HUGGINGFACE_API_KEY", "").strip()
+    if not api_key:
+        return ""
+    resp = requests.post("https://api-inference.huggingface.co/models/mistralai/Mistral-7B-Instruct-v0.3",
+        headers={"Authorization": f"Bearer {api_key}"}, json={"inputs": prompt}, timeout=30)
+    resp.raise_for_status()
+    result = resp.json()
+    if isinstance(result, list) and result:
+        return result[0].get("generated_text", "")
+    return ""
+PY
+
+          cat > ai_text6/translator_fetching10.py <<'PY'
+from config9.paths3 import track_used
+from ai_text6.gemini_fetching5 import call_gemini
+from ai_text6.groq_fetching6 import call_groq
+
+def translate_text(text: str, target_lang: str = "Hindi") -> str:
+    track_used("ai_text6/translator_fetching10.py")
+    prompt = f"Translate the following text accurately into {target_lang}. Return ONLY the translated text:\n{text}"
+    for fn in (call_gemini, call_groq):
+        try:
+            translated = fn(prompt).strip()
+            if translated:
+                return translated
+        except Exception:
+            continue
+    return text
+PY
+
+          cat > ai_text6/base2.py <<'PY'
+import json, re
+from config9.paths3 import track_used
+from ai_text6.gemini_fetching5 import call_gemini
+from ai_text6.groq_fetching6 import call_groq
+from ai_text6.openrouter_fetching9 import call_openrouter
+from ai_text6.cohere_fetching4 import call_cohere
+from ai_text6.cloudflare_fetching3 import call_cloudflare
+from ai_text6.nvidia_fetching8 import call_nvidia
+from ai_text6.huggingface_fetching7 import call_huggingface
+
+def _extract_json(raw_text: str) -> dict:
+    if not raw_text:
+        return {}
+    match = re.search(r"\{[\s\S]*\}", raw_text)
+    if not match:
+        return {}
+    try:
+        return json.loads(match.group(0))
+    except Exception:
+        return {}
+
+def generate_script_bundle(hadith_data: dict, mode: str = "story") -> dict:
+    track_used("ai_text6/base2.py")
+    ar_src = hadith_data.get("arabic", "إِنَّمَا الأَعْمَالُ بِالنِّيَّاتِ")
+    en_src = hadith_data.get("english", "Actions are judged by intentions.")
+    ref = hadith_data.get("reference", "Sahih al-Bukhari")
+    seg_count = 3 if mode == "story" else (5 if mode == "short" else 8)
+    word_target = seg_count * 15
+
+    prompt = (
+        "You are an Islamic content scriptwriter for Hindi-speaking audiences.\n"
+        f"Source Hadith/Verse ({ref}):\nArabic: {ar_src}\nEnglish: {en_src}\n\n"
+        "Return ONLY valid JSON with these exact keys:\n"
+        "{\n"
+        '  "intro_hi": "Short engaging Hindi hook (1 sentence)",\n'
+        '  "intro_en": "Short English title",\n'
+        '  "intro_ar": "بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ",\n'
+        f'  "hindi_narration": "Natural, warm Hindi voiceover explaining the meaning and lesson in about {word_target} words.",\n'
+        '  "segments": [\n'
+        '    {"ar": "Short Arabic phrase", "hi": "छोटा हिंदी वाक्यांश", "en": "Short English phrase"}\n'
+        "  ],\n"
+        '  "outro_hi": "Short reflective Hindi closing line",\n'
+        '  "cta_hi": "Short Hindi call to action like channel subscribe and share"\n'
+        "}\n"
+        f'Make sure "segments" has {seg_count} items, each concise (3 to 6 words per language).'
+    )
+
+    providers = [("gemini", call_gemini), ("groq", call_groq), ("openrouter", call_openrouter),
+                 ("nvidia", call_nvidia), ("cohere", call_cohere), ("cloudflare", call_cloudflare),
+                 ("huggingface", call_huggingface)]
+
+    for name, fn in providers:
+        try:
+            parsed = _extract_json(fn(prompt))
+            if parsed and parsed.get("hindi_narration") and parsed.get("segments"):
+                parsed["provider"] = name
+                return parsed
+        except Exception:
+            continue
+
+    return {
+        "provider": "fallback",
+        "intro_hi": "आज की प्यारी हदीस ज़रूर सुनें।",
+        "intro_en": "Today's Beautiful Hadith",
+        "intro_ar": "قَالَ رَسُولُ اللَّهِ ﷺ",
+        "hindi_narration": (
+            f"रसूलुल्लाह सल्लल्लाहु अलैहि वसल्लम ने फरमाया: {en_src}. "
+            "इसका मतलब है कि हर काम की बुनियाद हमारी नीयत पर होती है। "
+            "अल्लाह हमें नेक नीयत और सही समझ की तौफ़ीक़ दे।"
+        ),
+        "segments": [
+            {"ar": ar_src[:60], "hi": "हर अमल का दारोमदार नीयत पर है", "en": en_src[:55]},
+            {"ar": "قَالَ رَسُولُ اللَّهِ ﷺ", "hi": "अल्लाह के रसूल ने फरमाया", "en": "The Messenger of Allah said"},
+            {"ar": "وَفِي ذَٰلِكَ فَلْيَتَنَافَسِ الْمُتَنَافِسُونَ", "hi": "नेक कामों में आगे बढ़ो", "en": "Strive for good deeds"},
+        ],
+        "outro_hi": "अल्लाह हमें इस पर अमल करने की तौफ़ीक़ अता फरमाए।",
+        "cta_hi": "ऐसी ही इस्लामिक वीडियो के लिए सब्सक्राइब और शेयर करें।",
+    }
+PY
+
+          # ---------- islamic_data18 ----------
+          cat > islamic_data18/__init__1.py <<'PY'
+from islamic_data18.get_hadith_fetching3 import fetch_daily_islamic_content
+PY
+
+          cat > islamic_data18/fawaz_fetching2.py <<'PY'
+import random, requests
+from config9.paths3 import track_used
+
+def fetch_fawaz_hadith() -> dict:
+    track_used("islamic_data18/fawaz_fetching2.py")
+    num = random.randint(1, 42)
+    en_url = f"https://cdn.jsdelivr.net/gh/fawazahmed0/hadith-api@1/editions/eng-nawawi/{num}.json"
+    ar_url = f"https://cdn.jsdelivr.net/gh/fawazahmed0/hadith-api@1/editions/ara-nawawi/{num}.json"
+    en_data = requests.get(en_url, timeout=15).json()
+    ar_data = requests.get(ar_url, timeout=15).json()
+    return {
+        "id": f"nawawi_{num}",
+        "arabic": ar_data["hadiths"][0]["text"],
+        "english": en_data["hadiths"][0]["text"],
+        "reference": f"40 Hadith Nawawi #{num}",
+    }
+PY
+
+          cat > islamic_data18/qf_fetching5.py <<'PY'
+import random, requests
+from config9.paths3 import track_used
+
+def fetch_quran_ayah() -> dict:
+    track_used("islamic_data18/qf_fetching5.py")
+    ayah_num = random.randint(1, 6236)
+    url = f"https://api.alquran.cloud/v1/ayah/{ayah_num}/editions/quran-uthmani,en.sahih"
+    items = requests.get(url, timeout=15).json()["data"]
+    return {
+        "id": f"quran_{ayah_num}",
+        "arabic": items[0]["text"],
+        "english": items[1]["text"],
+        "reference": f"Surah {items[0]['surah']['englishName']} ({items[0]['surah']['number']}:{items[0]['numberInSurah']})",
+    }
+PY
+
+          cat > islamic_data18/ummah_fetching6.py <<'PY'
+from config9.paths3 import track_used
+
+def fetch_ummah_backup() -> dict:
+    track_used("islamic_data18/ummah_fetching6.py")
+    return {
+        "id": "fallback_1",
+        "arabic": "إِنَّ مَعَ الْعُسْرِ يُسْرًا",
+        "english": "Indeed, with hardship comes ease.",
+        "reference": "Surah Ash-Sharh (94:6)",
+    }
+PY
+
+          cat > islamic_data18/hijri_date_fetching4.py <<'PY'
+import datetime, requests
+from config9.paths3 import track_used
+
+def get_hijri_date() -> str:
+    track_used("islamic_data18/hijri_date_fetching4.py")
+    today_str = datetime.date.today().strftime("%d-%m-%Y")
+    try:
+        resp = requests.get(f"https://api.aladhan.com/v1/gToH/{today_str}", timeout=10).json()
+        hijri = resp["data"]["hijri"]
+        return f"{hijri['day']} {hijri['month']['en']} {hijri['year']} AH"
+    except Exception:
+        return "Islamic Calendar"
+PY
+
+          cat > islamic_data18/get_hadith_fetching3.py <<'PY'
+import random
+from config9.paths3 import track_used
+from islamic_data18.fawaz_fetching2 import fetch_fawaz_hadith
+from islamic_data18.qf_fetching5 import fetch_quran_ayah
+from islamic_data18.ummah_fetching6 import fetch_ummah_backup
+from islamic_data18.hijri_date_fetching4 import get_hijri_date
+
+def fetch_daily_islamic_content(used_ids: set) -> dict:
+    track_used("islamic_data18/get_hadith_fetching3.py")
+    fetchers = [fetch_fawaz_hadith, fetch_quran_ayah]
+    random.shuffle(fetchers)
+    for fn in fetchers:
+        for _ in range(3):
+            try:
+                entry = fn()
+                if entry and entry.get("id") not in used_ids:
+                    entry["hijri"] = get_hijri_date()
+                    return entry
+            except Exception:
+                continue
+    backup = fetch_ummah_backup()
+    backup["hijri"] = get_hijri_date()
+    return backup
+PY
+
+          # ---------- tts_voice25 ----------
+          cat > tts_voice25/__init__1.py <<'PY'
+from tts_voice25.tts_base4 import synthesize_hindi_voice
+PY
+
+          cat > tts_voice25/edge_tts_fetching2.py <<'PY'
+import asyncio
+from config9.paths3 import track_used
+from config9.settings4 import SETTINGS
+
+def synthesize_edge_tts(text: str, output_path: str) -> bool:
+    track_used("tts_voice25/edge_tts_fetching2.py")
+    if not text:
+        return False
+    try:
+        import edge_tts
+        voice = SETTINGS.get("hindi_voice", "hi-IN-MadhurNeural")
+        async def _run():
+            await edge_tts.Communicate(text, voice).save(output_path)
+        asyncio.run(_run())
+        return True
+    except Exception:
+        return False
+PY
+
+          cat > tts_voice25/elevenlabs_fetching3.py <<'PY'
+import os, requests
+from config9.paths3 import track_used
+
+def synthesize_elevenlabs(text: str, output_path: str) -> bool:
+    track_used("tts_voice25/elevenlabs_fetching3.py")
+    api_key = os.getenv("ELEVENLABS_API_KEY", "").strip()
+    voice_id = os.getenv("ELEVENLABS_VOICE_ID", "").strip()
+    if not api_key or not voice_id or not text:
+        return False
+    try:
+        resp = requests.post(
+            f"https://api.elevenlabs.io/v1/text-to-speech/{voice_id}",
+            headers={"xi-api-key": api_key, "Content-Type": "application/json"},
+            json={"text": text, "model_id": "eleven_multilingual_v2",
+                  "voice_settings": {"stability": 0.5, "similarity_boost": 0.75}},
+            timeout=60)
+        resp.raise_for_status()
+        with open(output_path, "wb") as fh:
+            fh.write(resp.content)
+        return True
+    except Exception:
+        return False
+PY
+
+          cat > tts_voice25/unreal_tts_fetching5.py <<'PY'
+from config9.paths3 import track_used
+
+def synthesize_unreal_tts(text: str, output_path: str) -> bool:
+    track_used("tts_voice25/unreal_tts_fetching5.py")
+    return False
+PY
+
+          cat > tts_voice25/tts_base4.py <<'PY'
+from config9.paths3 import track_used
+from tts_voice25.edge_tts_fetching2 import synthesize_edge_tts
+from tts_voice25.elevenlabs_fetching3 import synthesize_elevenlabs
+from tts_voice25.unreal_tts_fetching5 import synthesize_unreal_tts
+
+def synthesize_hindi_voice(text: str, output_path: str) -> bool:
+    track_used("tts_voice25/tts_base4.py")
+    for fn in (synthesize_edge_tts, synthesize_elevenlabs, synthesize_unreal_tts):
+        try:
+            if fn(text, output_path):
+                return True
+        except Exception:
+            continue
+    return False
+PY
+
+          # ---------- stock_media23 ----------
+          cat > stock_media23/__init__1.py <<'PY'
+from stock_media23.pexels_video_fetching5 import fetch_background_media
+PY
+
+          cat > stock_media23/cloudinary_fetching2.py <<'PY'
+from config9.paths3 import track_used
+def upload_cloudinary(path_str: str) -> str:
+    track_used("stock_media23/cloudinary_fetching2.py")
+    return ""
+PY
+
+          cat > stock_media23/coverr_fetching3.py <<'PY'
+from config9.paths3 import track_used
+def fetch_coverr():
+    track_used("stock_media23/coverr_fetching3.py")
+    return None
+PY
+
+          cat > stock_media23/freesound_fetching4.py <<'PY'
+from config9.paths3 import track_used
+def fetch_freesound():
+    track_used("stock_media23/freesound_fetching4.py")
+    return None
+PY
+
+          cat > stock_media23/pixabay_music_fetching6.py <<'PY'
+from config9.paths3 import track_used
+def fetch_pixabay_music():
+    track_used("stock_media23/pixabay_music_fetching6.py")
+    return None
+PY
+
+          cat > stock_media23/pixabay_video_fetching7.py <<'PY'
+import os, random, requests
+from config9.paths3 import TEMP_DIR, track_used
+
+def fetch_pixabay_video(prefix: str):
+    track_used("stock_media23/pixabay_video_fetching7.py")
+    api_key = os.getenv("PIXABAY_API_KEY", "").strip()
+    if not api_key:
+        return None
+    try:
+        resp = requests.get("https://pixabay.com/api/videos/",
+            params={"key": api_key, "q": "mosque night stars", "per_page": 10}, timeout=20).json()
+        hits = resp.get("hits", [])
+        if hits:
+            url = random.choice(hits)["videos"]["medium"]["url"]
+            out_file = TEMP_DIR / f"{prefix}_bg.mp4"
+            out_file.write_bytes(requests.get(url, timeout=40).content)
+            return {"type": "video", "path": str(out_file)}
+    except Exception:
+        pass
+    return None
+PY
+
+          cat > stock_media23/pollinations_fetching8.py <<'PY'
+import random, urllib.parse, requests
+from config9.paths3 import TEMP_DIR, track_used
+
+def fetch_pollinations_image(prefix: str) -> dict:
+    track_used("stock_media23/pollinations_fetching8.py")
+    prompts = [
+        "majestic grand mosque at night warm golden lights dark moody sky vertical 9:16",
+        "islamic dome architecture night stars serene golden lanterns vertical 9:16",
+        "beautiful ramadan lantern glowing night sky vertical 9:16",
+        "open quran on wooden stand soft light peaceful vertical 9:16",
+    ]
+    encoded = urllib.parse.quote(random.choice(prompts))
+    seed = random.randint(1, 999999)
+    url = f"https://image.pollinations.ai/prompt/{encoded}?width=1080&height=1920&seed={seed}&nologo=true"
+    try:
+        resp = requests.get(url, timeout=60)
+        resp.raise_for_status()
+        out_file = TEMP_DIR / f"{prefix}_bg.jpg"
+        out_file.write_bytes(resp.content)
+        return {"type": "image", "path": str(out_file)}
+    except Exception:
+        return {"type": "color", "path": ""}
+PY
+
+          cat > stock_media23/pexels_video_fetching5.py <<'PY'
+import os, random, requests
+from config9.paths3 import TEMP_DIR, track_used
+from stock_media23.pixabay_video_fetching7 import fetch_pixabay_video
+from stock_media23.pollinations_fetching8 import fetch_pollinations_image
+
+def fetch_background_media(prefix: str) -> dict:
+    track_used("stock_media23/pexels_video_fetching5.py")
+    api_key = os.getenv("PEXELS_API_KEY", "").strip()
+    queries = ["mosque night", "islamic architecture", "night sky stars", "lantern ramadan"]
+    if api_key:
+        try:
+            resp = requests.get("https://api.pexels.com/videos/search",
+                headers={"Authorization": api_key},
+                params={"query": random.choice(queries), "orientation": "portrait", "per_page": 10},
+                timeout=20).json()
+            videos = resp.get("videos", [])
+            if videos:
+                vfiles = random.choice(videos).get("video_files", [])
+                hd = [f for f in vfiles if f.get("width", 0) >= 720] or vfiles
+                if hd:
+                    out_file = TEMP_DIR / f"{prefix}_bg.mp4"
+                    out_file.write_bytes(requests.get(hd[0]["link"], timeout=40).content)
+                    return {"type": "video", "path": str(out_file)}
+        except Exception:
+            pass
+    pix = fetch_pixabay_video(prefix)
+    if pix:
+        return pix
+    return fetch_pollinations_image(prefix)
+PY
+
+          # ---------- color8 / emoji11 ----------
+          cat > color8/__init__1.py <<'PY'
+import random
+from config9.paths3 import track_used
+
+THEMES = [
+    {"bg": "#0B132B", "card": "#1C2541", "ar": "#5CE1E6", "hi": "#FF2E93", "en": "#F5B700"},
+    {"bg": "#101820", "card": "#1E2A38", "ar": "#4ADE80", "hi": "#FB7185", "en": "#FACC15"},
+    {"bg": "#1A1423", "card": "#2D233C", "ar": "#38BDF8", "hi": "#F43F5E", "en": "#FBBF24"},
+    {"bg": "#0F172A", "card": "#1E293B", "ar": "#2DD4BF", "hi": "#EC4899", "en": "#EAB308"},
+]
+
+def pick_random_theme() -> dict:
+    track_used("color8/__init__1.py")
+    return random.choice(THEMES)
+PY
+
+          cat > emoji11/__init__1.py <<'PY'
+from emoji11.emoji_loader_worker2 import get_badge_dot, get_islamic_emojis
+PY
+
+          cat > emoji11/emoji_loader_worker2.py <<'PY'
+import random
+from config9.paths3 import track_used
+
+def get_badge_dot(lang: str) -> str:
+    track_used("emoji11/emoji_loader_worker2.py")
+    return {"ar": "🟢", "hi": "🔴", "en": "🟡"}.get(lang, "•")
+
+def get_islamic_emojis() -> str:
+    track_used("emoji11/emoji_loader_worker2.py")
+    return random.choice(["✨", "🌙", "🕌", "🤲", "📖", "💫"])
+PY
+
+          # ---------- video_main26 composer ----------
+          cat > video_main26/__init__1.py <<'PY'
+from video_main26.composer_image_worker4 import render_three_lang_overlay
+PY
+
+          cat > video_main26/composer_image_worker4.py <<'PY'
+from PIL import Image, ImageDraw, ImageFont
+from config9.paths3 import TEMP_DIR, track_used
+from font_downloader_worker5 import ensure_fonts
+from color8 import pick_random_theme
+from emoji11.emoji_loader_worker2 import get_badge_dot
+
+def _load_font(fonts, name, size):
+    path = fonts.get(name, "")
+    if path:
+        try:
+            return ImageFont.truetype(path, size)
+        except Exception:
+            pass
+    return ImageFont.load_default()
+
+def _wrap_text(draw, text, font, max_width):
+    words = text.split()
+    lines, cur = [], ""
+    for w in words:
+        test = (cur + " " + w).strip()
+        bbox = draw.textbbox((0, 0), test, font=font)
+        if bbox[2] - bbox[0] <= max_width:
+            cur = test
+        else:
+            if cur:
+                lines.append(cur)
+            cur = w
+    if cur:
+        lines.append(cur)
+    return lines or [text]
+
+def render_three_lang_overlay(mode: str, idx: int, seg: dict) -> str:
+    track_used("video_main26/composer_image_worker4.py")
+    fonts = ensure_fonts()
+    theme = pick_random_theme()
+    canvas = Image.new("RGBA", (1080, 1920), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(canvas)
+    draw.rounded_rectangle([80, 500, 1000, 1400], radius=40, fill=(0, 0, 0, 150), outline=theme["card"], width=4)
+    f_ar = _load_font(fonts, "NotoSansArabic-Bold.ttf", 62)
+    f_hi = _load_font(fonts, "NotoSansDevanagari-Bold.ttf", 54)
+    f_en = _load_font(fonts, "NotoSans-Bold.ttf", 42)
+    y = 590
+    for line in _wrap_text(draw, f"{get_badge_dot('ar')} {seg.get('ar','')}", f_ar, 860):
+        draw.text((540, y), line, fill=theme["ar"], font=f_ar, anchor="mm"); y += 80
+    y += 40
+    for line in _wrap_text(draw, f"{get_badge_dot('hi')} {seg.get('hi','')}", f_hi, 860):
+        draw.text((540, y), line, fill=theme["hi"], font=f_hi, anchor="mm"); y += 72
+    y += 40
+    for line in _wrap_text(draw, f"{get_badge_dot('en')} {seg.get('en','')}", f_en, 860):
+        draw.text((540, y), line, fill=theme["en"], font=f_en, anchor="mm"); y += 60
+    out_path = TEMP_DIR / f"{mode}_overlay_{idx}.png"
+    canvas.save(out_path)
+    return str(out_path)
+PY
+
+          # ---------- intro / outro / cta ----------
+          cat > intro_3_to_5sec17/__init__1.py <<'PY'
+from config9.paths3 import track_used
+PY
+
+          cat > intro_3_to_5sec17/intro_maker_worker4.py <<'PY'
+import random
+from PIL import Image, ImageDraw, ImageFont
+from config9.paths3 import TEMP_DIR, track_used
+from font_downloader_worker5 import ensure_fonts
+
+INTRO_STYLES = [
+    {"bg": (12, 18, 34), "accent": (92, 225, 230), "tag": "ISLAMIC WISDOM"},
+    {"bg": (24, 14, 38), "accent": (255, 46, 147), "tag": "DAILY HADITH"},
+    {"bg": (10, 28, 24), "accent": (245, 183, 0), "tag": "SAWAJ STUDIO"},
+    {"bg": (30, 16, 16), "accent": (56, 189, 248), "tag": "QURAN AND SUNNAH"},
+]
+
+def build_dynamic_intro_card(prefix: str, script: dict, hijri: str) -> str:
+    track_used("intro_3_to_5sec17/intro_maker_worker4.py")
+    style = random.choice(INTRO_STYLES)
+    fonts = ensure_fonts()
+    canvas = Image.new("RGB", (1080, 1920), style["bg"])
+    draw = ImageDraw.Draw(canvas)
+    pad = random.choice([50, 70, 90])
+    draw.rectangle([pad, pad, 1080 - pad, 1920 - pad], outline=style["accent"], width=6)
+    f_ar = ImageFont.truetype(fonts["NotoSansArabic-Bold.ttf"], 64) if fonts.get("NotoSansArabic-Bold.ttf") else ImageFont.load_default()
+    f_hi = ImageFont.truetype(fonts["NotoSansDevanagari-Bold.ttf"], 54) if fonts.get("NotoSansDevanagari-Bold.ttf") else ImageFont.load_default()
+    f_en = ImageFont.truetype(fonts["NotoSans-Bold.ttf"], 42) if fonts.get("NotoSans-Bold.ttf") else ImageFont.load_default()
+    draw.text((540, 560), style["tag"], fill=style["accent"], font=f_en, anchor="mm")
+    draw.text((540, 760), script.get("intro_ar", "بِسْمِ اللَّهِ"), fill=(255, 255, 255), font=f_ar, anchor="mm")
+    draw.text((540, 940), script.get("intro_hi", "आज की हदीस"), fill=(255, 120, 190), font=f_hi, anchor="mm")
+    draw.text((540, 1100), script.get("intro_en", "Daily Reflection"), fill=(245, 183, 0), font=f_en, anchor="mm")
+    draw.text((540, 1320), hijri, fill=(180, 190, 210), font=f_en, anchor="mm")
+    out_path = TEMP_DIR / f"{prefix}_intro.png"
+    canvas.save(out_path)
+    return str(out_path)
+PY
+
+          cat > outro_3_to_5sec21/__init__1.py <<'PY'
+from config9.paths3 import track_used
+PY
+
+          cat > outro_3_to_5sec21/outro_maker_worker5.py <<'PY'
+import random
+from PIL import Image, ImageDraw, ImageFont
+from config9.paths3 import TEMP_DIR, track_used
+from font_downloader_worker5 import ensure_fonts
+
+OUTRO_STYLES = [
+    {"bg": (15, 23, 42), "ring": (245, 183, 0), "title": "जज़ाकल्लाह ख़ैर"},
+    {"bg": (28, 12, 32), "ring": (92, 225, 230), "title": "अल्लाह हाफ़िज़"},
+    {"bg": (12, 26, 20), "ring": (255, 46, 147), "title": "दुआओं में याद रखें"},
+]
+
+def build_dynamic_outro_card(prefix: str, script: dict) -> str:
+    track_used("outro_3_to_5sec21/outro_maker_worker5.py")
+    style = random.choice(OUTRO_STYLES)
+    fonts = ensure_fonts()
+    canvas = Image.new("RGB", (1080, 1920), style["bg"])
+    draw = ImageDraw.Draw(canvas)
+    r = random.choice([320, 380, 420])
+    draw.ellipse([540 - r, 960 - r, 540 + r, 960 + r], outline=style["ring"], width=8)
+    f_hi = ImageFont.truetype(fonts["NotoSansDevanagari-Bold.ttf"], 62) if fonts.get("NotoSansDevanagari-Bold.ttf") else ImageFont.load_default()
+    f_en = ImageFont.truetype(fonts["NotoSans-Bold.ttf"], 40) if fonts.get("NotoSans-Bold.ttf") else ImageFont.load_default()
+    draw.text((540, 860), style["title"], fill=style["ring"], font=f_hi, anchor="mm")
+    draw.text((540, 1020), "May Allah accept our good deeds", fill=(235, 240, 245), font=f_en, anchor="mm")
+    out_path = TEMP_DIR / f"{prefix}_outro.png"
+    canvas.save(out_path)
+    return str(out_path)
+PY
+
+          cat > cta_3_to_5sec10/__init__1.py <<'PY'
+from config9.paths3 import track_used
+PY
+
+          cat > cta_3_to_5sec10/cta_maker_worker4.py <<'PY'
+import random
+from PIL import Image, ImageDraw, ImageFont
+from config9.paths3 import TEMP_DIR, track_used
+from font_downloader_worker5 import ensure_fonts
+
+CTA_STYLES = [
+    {"bg": (18, 18, 28), "btn": (255, 46, 147), "label": "सवाब की नीयत से शेयर करें"},
+    {"bg": (10, 24, 36), "btn": (245, 183, 0), "label": "FOLLOW FOR DAILY HADITH"},
+    {"bg": (22, 14, 30), "btn": (92, 225, 230), "label": "SUBSCRIBE AND LIKE"},
+]
+
+def build_dynamic_cta_card(prefix: str, script: dict) -> str:
+    track_used("cta_3_to_5sec10/cta_maker_worker4.py")
+    style = random.choice(CTA_STYLES)
+    fonts = ensure_fonts()
+    canvas = Image.new("RGB", (1080, 1920), style["bg"])
+    draw = ImageDraw.Draw(canvas)
+    draw.rounded_rectangle([160, 840, 920, 1040], radius=45, fill=style["btn"])
+    f_hi = ImageFont.truetype(fonts["NotoSansDevanagari-Bold.ttf"], 48) if fonts.get("NotoSansDevanagari-Bold.ttf") else ImageFont.load_default()
+    f_en = ImageFont.truetype(fonts["NotoSans-Bold.ttf"], 42) if fonts.get("NotoSans-Bold.ttf") else ImageFont.load_default()
+    draw.text((540, 720), "Sawaj Studio", fill=(255, 255, 255), font=f_en, anchor="mm")
+    draw.text((540, 940), style["label"], fill=(15, 15, 20), font=f_hi, anchor="mm")
+    out_path = TEMP_DIR / f"{prefix}_cta.png"
+    canvas.save(out_path)
+    return str(out_path)
+PY
+
+          # ---------- engine12 ----------
+          cat > engine12/__init__1.py <<'PY'
+from engine12.pipeline_worker9 import run_video_pipeline
+PY
+
+          cat > engine12/audio_utils_worker2.py <<'PY'
+import subprocess
+from config9.paths3 import track_used
+
+def get_audio_duration(audio_path: str) -> float:
+    track_used("engine12/audio_utils_worker2.py")
+    try:
+        out = subprocess.check_output(
+            ["ffprobe", "-v", "error", "-show_entries", "format=duration",
+             "-of", "default=noprint_wrappers=1:nokey=1", audio_path], text=True).strip()
+        return max(float(out), 6.0)
+    except Exception:
+        return 15.0
+PY
+
+          cat > engine12/history_worker6.py <<'PY'
+import json
+from config9.paths3 import HISTORY_FILE, track_used
+
+def load_used_ids() -> set:
+    track_used("engine12/history_worker6.py")
+    if not HISTORY_FILE.exists():
+        return set()
+    try:
+        data = json.loads(HISTORY_FILE.read_text(encoding="utf-8"))
+        return set(data.get("used_ids", []))
+    except Exception:
+        return set()
+
+def save_used_id(item_id: str) -> None:
+    track_used("engine12/history_worker6.py")
+    used = list(load_used_ids())
+    if item_id and item_id not in used:
+        used.append(item_id)
+    HISTORY_FILE.write_text(json.dumps({"used_ids": used[-500:]}, indent=2), encoding="utf-8")
+PY
+
+          cat > engine12/ffmpeg_render_worker5.py <<'PY'
+import subprocess
+from pathlib import Path
+from config9.paths3 import TEMP_DIR, track_used
+
+def _img_to_clip(img_path, duration, out_mp4):
+    subprocess.run(
+        ["ffmpeg", "-y", "-loop", "1", "-i", img_path,
+         "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo",
+         "-t", str(duration),
+         "-vf", "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,format=yuv420p",
+         "-c:v", "libx264", "-preset", "veryfast", "-r", "30",
+         "-c:a", "aac", "-shortest", out_mp4],
+        check=True)
+
+def render_complete_video(prefix, bg_media, overlays, voice_mp3, duration, intro_png, outro_png, cta_png):
+    track_used("engine12/ffmpeg_render_worker5.py")
+    intro_mp4 = str(TEMP_DIR / f"{prefix}_intro.mp4")
+    body_mp4 = str(TEMP_DIR / f"{prefix}_body.mp4")
+    outro_mp4 = str(TEMP_DIR / f"{prefix}_outro.mp4")
+    cta_mp4 = str(TEMP_DIR / f"{prefix}_cta.mp4")
+    final_mp4 = str(TEMP_DIR / f"{prefix}_final_output.mp4")
+
+    _img_to_clip(intro_png, 3.0, intro_mp4)
+    _img_to_clip(outro_png, 3.0, outro_mp4)
+    _img_to_clip(cta_png, 3.0, cta_mp4)
+
+    bg_path = bg_media.get("path", "")
+    if bg_media.get("type") == "video" and bg_path and Path(bg_path).exists():
+        bg_input = ["-stream_loop", "-1", "-i", bg_path]
+    elif bg_media.get("type") == "image" and bg_path and Path(bg_path).exists():
+        bg_input = ["-loop", "1", "-i", bg_path]
+    else:
+        bg_input = ["-f", "lavfi", "-i", "color=c=#0B132B:s=1080x1920:r=30"]
+
+    cmd = ["ffmpeg", "-y"] + bg_input
+    for ov in overlays:
+        cmd += ["-loop", "1", "-i", ov]
+    cmd += ["-i", voice_mp3]
+
+    audio_idx = len(overlays) + 1
+    seg_dur = duration / max(len(overlays), 1)
+    filters = ["[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,eq=brightness=-0.06[v0]"]
+    prev = "v0"
+    for i in range(len(overlays)):
+        t0, t1 = round(i * seg_dur, 2), round((i + 1) * seg_dur, 2)
+        nxt = f"v{i + 1}"
+        filters.append(f"[{prev}][{i + 1}:v]overlay=0:0:enable='between(t,{t0},{t1})'[{nxt}]")
+        prev = nxt
+    filters.append(f"[{prev}]format=yuv420p[vout]")
+
+    cmd += ["-filter_complex", ";".join(filters), "-map", "[vout]", "-map", f"{audio_idx}:a",
+            "-t", str(duration), "-c:v", "libx264", "-preset", "veryfast", "-r", "30",
+            "-c:a", "aac", "-ar", "44100", "-ac", "2", body_mp4]
+    subprocess.run(cmd, check=True)
+
+    concat = TEMP_DIR / f"{prefix}_concat.txt"
+    concat.write_text(
+        f"file '{intro_mp4}'\nfile '{body_mp4}'\nfile '{outro_mp4}'\nfile '{cta_mp4}'\n",
+        encoding="utf-8")
+    subprocess.run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat), "-c", "copy", final_mp4], check=True)
+    return final_mp4
+PY
+
+          cat > engine12/pipeline_worker9.py <<'PY'
+from config9.paths3 import TEMP_DIR, track_used
+from engine12.history_worker6 import load_used_ids, save_used_id
+from islamic_data18.get_hadith_fetching3 import fetch_daily_islamic_content
+from ai_text6.base2 import generate_script_bundle
+from tts_voice25.tts_base4 import synthesize_hindi_voice
+from engine12.audio_utils_worker2 import get_audio_duration
+from stock_media23.pexels_video_fetching5 import fetch_background_media
+from video_main26.composer_image_worker4 import render_three_lang_overlay
+from intro_3_to_5sec17.intro_maker_worker4 import build_dynamic_intro_card
+from outro_3_to_5sec21.outro_maker_worker5 import build_dynamic_outro_card
+from cta_3_to_5sec10.cta_maker_worker4 import build_dynamic_cta_card
+from engine12.ffmpeg_render_worker5 import render_complete_video
+from gdrive_upload15.gdrive_upload_worker5 import upload_to_gdrive
+
+def run_video_pipeline(mode: str = "story", target_sec: int = 50, live_send: bool = True) -> dict:
+    track_used("engine12/pipeline_worker9.py")
+    used_ids = load_used_ids()
+    content = fetch_daily_islamic_content(used_ids)
+    script = generate_script_bundle(content, mode=mode)
+    voice_path = str(TEMP_DIR / f"{mode}_voice.mp3")
+    synthesize_hindi_voice(script["hindi_narration"], voice_path)
+    duration = get_audio_duration(voice_path)
+    bg_media = fetch_background_media(mode)
+    overlays = [render_three_lang_overlay(mode, i, s) for i, s in enumerate(script.get("segments", []))]
+    intro_png = build_dynamic_intro_card(mode, script, content.get("hijri", ""))
+    outro_png = build_dynamic_outro_card(mode, script)
+    cta_png = build_dynamic_cta_card(mode, script)
+    final_video = render_complete_video(mode, bg_media, overlays, voice_path, duration, intro_png, outro_png, cta_png)
+    save_used_id(content.get("id", ""))
+    gdrive_id = upload_to_gdrive(final_video, mode)
+    return {"status": "success", "mode": mode, "output": final_video,
+            "provider": script.get("provider"), "gdrive_file_id": gdrive_id}
+PY
+
+          # ---------- gdrive_upload15 ----------
+          cat > gdrive_upload15/__init__1.py <<'PY'
+from gdrive_upload15.gdrive_upload_worker5 import upload_to_gdrive
+PY
+
+          cat > gdrive_upload15/gdrive_upload_worker5.py <<'PY'
+import os
+from config9.paths3 import track_used
+
+def upload_to_gdrive(file_path: str, mode: str) -> str:
+    track_used("gdrive_upload15/gdrive_upload_worker5.py")
+    client_id = os.getenv("GDRIVE_CLIENT_ID", "").strip()
+    client_secret = os.getenv("GDRIVE_CLIENT_SECRET", "").strip()
+    refresh_token = os.getenv("GDRIVE_REFRESH_TOKEN", "").strip()
+    folder_map = {"story": os.getenv("GDRIVE_F_STORY_ID", ""), "short": os.getenv("GDRIVE_F_SHORT_ID", ""),
+                  "long": os.getenv("GDRIVE_F_LONG_ID", "")}
+    folder_id = folder_map.get(mode, "").strip()
+    if not (client_id and client_secret and refresh_token and folder_id):
+        return ""
+    try:
+        from google.oauth2.credentials import Credentials
+        from googleapiclient.discovery import build
+        from googleapiclient.http import MediaFileUpload
+        creds = Credentials(None, refresh_token=refresh_token,
+            token_uri="https://oauth2.googleapis.com/token",
+            client_id=client_id, client_secret=client_secret)
+        service = build("drive", "v3", credentials=creds)
+        media = MediaFileUpload(file_path, mimetype="video/mp4", resumable=True)
+        created = service.files().create(body={"name": os.path.basename(file_path), "parents": [folder_id]},
+            media_body=media, fields="id").execute()
+        return created.get("id", "")
+    except Exception:
+        return ""
+PY
+
+          # ---------- long/short/story runners ----------
+          for MODE_DIR in "long_3_to_10min20:long:240" "short_1_to_2min22:short:90" "story_50_to_55sec24:story:50"; do
+            DIR="${MODE_DIR%%:*}"; REST="${MODE_DIR#*:}"; MD="${REST%%:*}"; SEC="${REST##*:}"
+            cat > "$DIR/__init__1.py" <<PY
+from $DIR.runner_worker3 import run
+PY
+            cat > "$DIR/config2.py" <<PY
+MODE = '$MD'
+TARGET_SECONDS = $SEC
+PY
+            cat > "$DIR/runner_worker3.py" <<PY
+from config9.paths3 import track_used
+from engine12.pipeline_worker9 import run_video_pipeline
+
+def run(live_send: bool = True) -> dict:
+    track_used("$DIR/runner_worker3.py")
+    return run_video_pipeline(mode="$MD", target_sec=$SEC, live_send=live_send)
+PY
+          done
+
+          # ---------- arabic7 / english13 / hindi16 ----------
+          cat > arabic7/__init__1.py <<'PY'
+from arabic7.arabic2 import format_arabic
+PY
+          cat > arabic7/arabic2.py <<'PY'
+from config9.paths3 import track_used
+def format_arabic(text: str) -> str:
+    track_used("arabic7/arabic2.py")
+    return (text or "").strip()
+PY
+          cat > arabic7/arabic_colors3.py <<'PY'
+from config9.paths3 import track_used
+ARABIC_COLOR = "#5CE1E6"
+def get_arabic_color() -> str:
+    track_used("arabic7/arabic_colors3.py")
+    return ARABIC_COLOR
+PY
+          cat > arabic7/arabic_translator4.py <<'PY'
+from config9.paths3 import track_used
+from ai_text6.translator_fetching10 import translate_text
+def to_arabic(text: str) -> str:
+    track_used("arabic7/arabic_translator4.py")
+    return translate_text(text, "Arabic")
+PY
+
+          cat > english13/__init__1.py <<'PY'
+from english13.english2 import format_english
+PY
+          cat > english13/english2.py <<'PY'
+from config9.paths3 import track_used
+def format_english(text: str) -> str:
+    track_used("english13/english2.py")
+    return (text or "").strip()
+PY
+          cat > english13/english_colors3.py <<'PY'
+from config9.paths3 import track_used
+ENGLISH_COLOR = "#F5B700"
+def get_english_color() -> str:
+    track_used("english13/english_colors3.py")
+    return ENGLISH_COLOR
+PY
+          cat > english13/english_translator4.py <<'PY'
+from config9.paths3 import track_used
+from ai_text6.translator_fetching10 import translate_text
+def to_english(text: str) -> str:
+    track_used("english13/english_translator4.py")
+    return translate_text(text, "English")
+PY
+
+          cat > hindi16/__init__1.py <<'PY'
+from hindi16.hindi2 import format_hindi
+PY
+          cat > hindi16/hindi2.py <<'PY'
+from config9.paths3 import track_used
+def format_hindi(text: str) -> str:
+    track_used("hindi16/hindi2.py")
+    return (text or "").strip()
+PY
+          cat > hindi16/hindi_colors3.py <<'PY'
+from config9.paths3 import track_used
+HINDI_COLOR = "#FF2E93"
+def get_hindi_color() -> str:
+    track_used("hindi16/hindi_colors3.py")
+    return HINDI_COLOR
+PY
+          cat > hindi16/hindi_translator4.py <<'PY'
+from config9.paths3 import track_used
+from ai_text6.translator_fetching10 import translate_text
+def to_hindi(text: str) -> str:
+    track_used("hindi16/hindi_translator4.py")
+    return translate_text(text, "Hindi")
+PY
+          cat > hindi16/hindi_tts_config5.py <<'PY'
+from config9.paths3 import track_used
+def get_hindi_voice_settings() -> dict:
+    track_used("hindi16/hindi_tts_config5.py")
+    return {"voice": "hi-IN-MadhurNeural", "rate": "+0%", "pitch": "+0Hz"}
+PY
+
+          # ---------- Baaki saare stub files ek loop se ----------
+          python3 - <<'PYGEN'
+from pathlib import Path
+
+stubs = [
+    ("engine12/clip_cutter_worker3.py", "status", "'ok'"),
+    ("engine12/composer_worker4.py", "status", "'ok'"),
+    ("engine12/job_queue_worker7.py", "status", "'ok'"),
+    ("engine12/music_mixer_worker8.py", "status", "'ok'"),
+    ("engine12/status10.py", "status", "'ok'"),
+    ("engine12/voice_mixer_worker11.py", "status", "'ok'"),
+    ("error_monitor14/__init__1.py", "check", "True"),
+    ("error_monitor14/error_classifier2.py", "check", "True"),
+    ("error_monitor14/error_collector3.py", "check", "True"),
+    ("error_monitor14/error_reporter4.py", "check", "True"),
+    ("error_monitor14/health_check_worker5.py", "check", "True"),
+    ("logo19/__init__1.py", "get_logo", "None"),
+    ("gdrive_upload15/gdrive_auth_worker2.py", "helper", "True"),
+    ("gdrive_upload15/gdrive_folder_worker3.py", "helper", "True"),
+    ("gdrive_upload15/gdrive_retry_worker4.py", "helper", "True"),
+    ("gdrive_upload15/long_upload6.py", "helper", "True"),
+    ("gdrive_upload15/short_upload7.py", "helper", "True"),
+    ("gdrive_upload15/story_upload8.py", "helper", "True"),
+    ("cta_3_to_5sec10/city_worker2.py", "apply_fx", "True"),
+    ("cta_3_to_5sec10/cta_ai_worker3.py", "apply_fx", "True"),
+    ("cta_3_to_5sec10/gradient5.py", "apply_fx", "True"),
+    ("cta_3_to_5sec10/music_mixer_worker6.py", "apply_fx", "True"),
+    ("cta_3_to_5sec10/palette7.py", "apply_fx", "True"),
+    ("cta_3_to_5sec10/transitions_worker8.py", "apply_fx", "True"),
+    ("cta_3_to_5sec10/visual_fx_worker9.py", "apply_fx", "True"),
+    ("intro_3_to_5sec17/gradient2.py", "apply_fx", "True"),
+    ("intro_3_to_5sec17/intro_ai_worker3.py", "apply_fx", "True"),
+    ("intro_3_to_5sec17/music_mixer_worker5.py", "apply_fx", "True"),
+    ("intro_3_to_5sec17/palette6.py", "apply_fx", "True"),
+    ("intro_3_to_5sec17/transitions_worker7.py", "apply_fx", "True"),
+    ("intro_3_to_5sec17/visual_fx_worker8.py", "apply_fx", "True"),
+    ("intro_3_to_5sec17/voice_mixer_worker9.py", "apply_fx", "True"),
+    ("outro_3_to_5sec21/gradient2.py", "apply_fx", "True"),
+    ("outro_3_to_5sec21/music_mixer_worker3.py", "apply_fx", "True"),
+    ("outro_3_to_5sec21/outro_ai_worker4.py", "apply_fx", "True"),
+    ("outro_3_to_5sec21/palette6.py", "apply_fx", "True"),
+    ("outro_3_to_5sec21/transitions_worker7.py", "apply_fx", "True"),
+    ("outro_3_to_5sec21/visual_fx_worker8.py", "apply_fx", "True"),
+    ("outro_3_to_5sec21/voice_mixer_worker9.py", "apply_fx", "True"),
+    ("video_main26/ass_builder_worker2.py", "build_ass_header", "''"),
+    ("video_main26/caption_worker3.py", "build_caption", "''"),
+    ("video_main26/gradient5.py", "get_gradient_stops", "[]"),
+    ("video_main26/palette6.py", "get_palette", "{}"),
+    ("video_main26/subtitle_worker7.py", "burn_subtitle", "''"),
+    ("video_main26/transitions_worker8.py", "apply_transition", "True"),
+    ("video_main26/visual_fx_worker9.py", "apply_visual_fx", "True"),
+]
+
+for path, fn, ret in stubs:
+    p = Path(path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(
+        f"from config9.paths3 import track_used\n\n"
+        f"def {fn}():\n"
+        f"    track_used('{path}')\n"
+        f"    return {ret}\n",
+        encoding="utf-8")
+PYGEN
+
+          echo "✅ Saari source files ready!"
+          find . -name "*.py" -not -path "./.git/*" | wc -l
+
+      - name: "📦 Install Python Libraries"
+        shell: bash
+        run: |
           python -m pip install --upgrade pip
-          if [ -f "requirements4.txt" ]; then
-            pip install --quiet -r requirements4.txt
-          fi
+          pip install --quiet -r requirements4.txt
 
-      - name: "🛠️ Backup & Update Incomplete Files Safely"
+      - name: "🎬 Run Video Generator"
         shell: bash
         run: |
-          set -Eeuo pipefail
+          rm -f engine12/logs/used_files.log
           python - <<'PY'
-          import json
-          import os
-          import shutil
-          from pathlib import Path
+          import json, os
+          from config9.paths3 import track_used
+          from long_3_to_10min20.runner_worker3 import run as run_long
+          from short_1_to_2min22.runner_worker3 import run as run_short
+          from story_50_to_55sec24.runner_worker3 import run as run_story
 
-          ROOT = Path(".").resolve()
-          OVERWRITE = os.getenv("OVERWRITE_EXISTING", "false").lower() == "true"
-          BACKUP_DIR = ROOT / "engine12" / "temp" / "heal_backup"
-          BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+          track_used(".github/workflows/Video Generator.yml")
+          track_used("requirements4.txt")
 
-          STUB_TOKENS = (
-              "return True",
-              "return 'ok'",
-              'return "ok"',
-              "return None",
-              'return ""',
-              "return False",
-          )
+          mode = os.getenv("VIDEO_MODE", "story")
+          live = os.getenv("SEND_TELEGRAM", "true").lower() == "true"
 
-          def is_stub(path: Path) -> bool:
-              if not path.exists():
-                  return True
-              raw = path.read_text(encoding="utf-8", errors="ignore").strip()
-              if not raw:
-                  return True
-              useful = [
-                  ln.strip()
-                  for ln in raw.splitlines()
-                  if ln.strip()
-                  and not ln.strip().startswith("#")
-                  and not ln.strip().startswith("from config9.paths3 import track_used")
-              ]
-              joined = "\n".join(useful)
-              return len(useful) <= 2 and any(tok in joined for tok in STUB_TOKENS)
-
-          def write_module(rel_path: str, lines: list[str], replace_stub: bool = True) -> str:
-              target = ROOT / rel_path
-              target.parent.mkdir(parents=True, exist_ok=True)
-              existed = target.exists()
-              stub = is_stub(target) if existed else True
-              if existed and not OVERWRITE and not (replace_stub and stub):
-                  return f"SKIPPED (preserved): {rel_path}"
-              if existed:
-                  bak = BACKUP_DIR / rel_path
-                  bak.parent.mkdir(parents=True, exist_ok=True)
-                  shutil.copy2(target, bak)
-              target.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
-              return f"{'UPDATED' if existed else 'CREATED'}: {rel_path}"
-
-          MODULES: dict[str, list[str]] = {
-              "error_monitor14/error_classifier2.py": [
-                  "from config9.paths3 import track_used",
-                  "",
-                  "def classify_error(exc: Exception) -> str:",
-                  '    track_used("error_monitor14/error_classifier2.py")',
-                  "    name = type(exc).__name__.lower()",
-                  "    msg = str(exc).lower()",
-                  '    if any(k in name or k in msg for k in ("timeout", "connection", "http", "urlerror")):',
-                  '        return "network_or_api"',
-                  '    if any(k in name or k in msg for k in ("ffmpeg", "ffprobe", "subprocess", "calledprocesserror")):',
-                  '        return "ffmpeg_render"',
-                  '    if any(k in name or k in msg for k in ("json", "keyerror", "valueerror", "indexerror")):',
-                  '        return "data_parsing"',
-                  '    return "runtime_error"',
-                  "",
-                  "def check() -> bool:",
-                  '    track_used("error_monitor14/error_classifier2.py")',
-                  "    return True",
-              ],
-              "error_monitor14/error_collector3.py": [
-                  "import json",
-                  "from datetime import datetime, timezone",
-                  "from config9.paths3 import LOG_DIR, track_used",
-                  "from error_monitor14.error_classifier2 import classify_error",
-                  "",
-                  'ERROR_LOG_FILE = LOG_DIR / "errors.jsonl"',
-                  "",
-                  "def record_error(stage: str, exc: Exception, extra: dict | None = None) -> str:",
-                  '    track_used("error_monitor14/error_collector3.py")',
-                  "    ERROR_LOG_FILE.parent.mkdir(parents=True, exist_ok=True)",
-                  "    payload = {",
-                  '        "timestamp": datetime.now(timezone.utc).isoformat(),',
-                  '        "stage": stage,',
-                  '        "category": classify_error(exc),',
-                  '        "error_type": type(exc).__name__,',
-                  '        "message": str(exc),',
-                  '        "extra": extra or {},',
-                  "    }",
-                  '    with ERROR_LOG_FILE.open("a", encoding="utf-8") as fh:',
-                  '        fh.write(json.dumps(payload, ensure_ascii=False) + "\\n")',
-                  "    return str(ERROR_LOG_FILE)",
-                  "",
-                  "def check() -> bool:",
-                  '    track_used("error_monitor14/error_collector3.py")',
-                  "    return True",
-              ],
-              "error_monitor14/error_reporter4.py": [
-                  "import json",
-                  "from config9.paths3 import track_used",
-                  "from error_monitor14.error_collector3 import ERROR_LOG_FILE",
-                  "",
-                  "def get_recent_errors(limit: int = 20) -> list[dict]:",
-                  '    track_used("error_monitor14/error_reporter4.py")',
-                  "    if not ERROR_LOG_FILE.exists():",
-                  "        return []",
-                  '    lines = ERROR_LOG_FILE.read_text(encoding="utf-8", errors="ignore").splitlines()',
-                  "    items = []",
-                  "    for line in lines[-max(limit, 1):]:",
-                  "        try:",
-                  "            items.append(json.loads(line))",
-                  "        except Exception:",
-                  "            continue",
-                  "    return items",
-                  "",
-                  "def check() -> bool:",
-                  '    track_used("error_monitor14/error_reporter4.py")',
-                  "    return True",
-              ],
-              "error_monitor14/health_check_worker5.py": [
-                  "import shutil",
-                  "from config9.paths3 import TEMP_DIR, LOG_DIR, STATE_DIR, FONTS_DIR, track_used",
-                  "",
-                  "def run_health_check() -> dict:",
-                  '    track_used("error_monitor14/health_check_worker5.py")',
-                  "    return {",
-                  '        "ffmpeg": bool(shutil.which("ffmpeg")),',
-                  '        "ffprobe": bool(shutil.which("ffprobe")),',
-                  '        "dirs_ok": all(p.exists() for p in (TEMP_DIR, LOG_DIR, STATE_DIR, FONTS_DIR)),',
-                  "    }",
-                  "",
-                  "def check() -> bool:",
-                  '    track_used("error_monitor14/health_check_worker5.py")',
-                  "    return True",
-              ],
-              "logo19/__init__1.py": [
-                  "from config9.paths3 import ROOT_DIR, track_used",
-                  "",
-                  "def get_logo() -> str | None:",
-                  '    track_used("logo19/__init__1.py")',
-                  '    for rel in ("logo.png", "assets/logo.png", "logo19/logo.png"):',
-                  "        p = ROOT_DIR / rel",
-                  "        if p.exists() and p.stat().st_size > 0:",
-                  "            return str(p)",
-                  "    return None",
-              ],
-              "stock_media23/cloudinary_fetching2.py": [
-                  "import os",
-                  "from config9.paths3 import track_used",
-                  "",
-                  "def upload_cloudinary(path_str: str) -> str:",
-                  '    track_used("stock_media23/cloudinary_fetching2.py")',
-                  '    cname = os.getenv("CLOUDINARY_CLOUD_NAME", "").strip()',
-                  '    akey = os.getenv("CLOUDINARY_API_KEY", "").strip()',
-                  '    asec = os.getenv("CLOUDINARY_API_SECRET", "").strip()',
-                  "    if not (cname and akey and asec and path_str):",
-                  '        return ""',
-                  "    try:",
-                  "        import cloudinary",
-                  "        import cloudinary.uploader",
-                  "        cloudinary.config(cloud_name=cname, api_key=akey, api_secret=asec, secure=True)",
-                  '        res = cloudinary.uploader.upload(path_str, resource_type="auto")',
-                  '        return res.get("secure_url") or res.get("url") or ""',
-                  "    except Exception:",
-                  '        return ""',
-              ],
-              "stock_media23/coverr_fetching3.py": [
-                  "import os",
-                  "import requests",
-                  "from config9.paths3 import track_used",
-                  "",
-                  'def fetch_coverr(query: str = "night sky"):',
-                  '    track_used("stock_media23/coverr_fetching3.py")',
-                  '    api_key = os.getenv("COVERR_API_KEY", "").strip()',
-                  "    if not api_key:",
-                  "        return None",
-                  "    try:",
-                  "        resp = requests.get(",
-                  '            "https://api.coverr.co/videos",',
-                  '            params={"query": query, "api_key": api_key, "page_size": 5},',
-                  "            timeout=20,",
-                  "        )",
-                  "        resp.raise_for_status()",
-                  '        hits = resp.json().get("hits", [])',
-                  "        return hits[0] if hits else None",
-                  "    except Exception:",
-                  "        return None",
-              ],
-              "stock_media23/freesound_fetching4.py": [
-                  "import os",
-                  "import requests",
-                  "from config9.paths3 import track_used",
-                  "",
-                  'def fetch_freesound(query: str = "calm ambient"):',
-                  '    track_used("stock_media23/freesound_fetching4.py")',
-                  '    api_key = os.getenv("FREESOUND_API_KEY", "").strip()',
-                  "    if not api_key:",
-                  "        return None",
-                  "    try:",
-                  "        resp = requests.get(",
-                  '            "https://freesound.org/apiv2/search/text/",',
-                  '            params={"query": query, "token": api_key, "page_size": 5},',
-                  "            timeout=20,",
-                  "        )",
-                  "        resp.raise_for_status()",
-                  '        results = resp.json().get("results", [])',
-                  "        return results[0] if results else None",
-                  "    except Exception:",
-                  "        return None",
-              ],
-              "stock_media23/pixabay_music_fetching6.py": [
-                  "import os",
-                  "import random",
-                  "import requests",
-                  "from config9.paths3 import TEMP_DIR, track_used",
-                  "",
-                  'def fetch_pixabay_music(prefix: str = "bg") -> str:',
-                  '    track_used("stock_media23/pixabay_music_fetching6.py")',
-                  '    api_key = os.getenv("PIXABAY_API_KEY", "").strip()',
-                  "    if not api_key:",
-                  '        return ""',
-                  "    try:",
-                  "        resp = requests.get(",
-                  '            "https://pixabay.com/api/audio/",',
-                  '            params={"key": api_key, "q": "calm ambient", "per_page": 10},',
-                  "            timeout=20,",
-                  "        )",
-                  "        if resp.status_code != 200:",
-                  '            return ""',
-                  '        hits = resp.json().get("hits", [])',
-                  "        if not hits:",
-                  '            return ""',
-                  "        pick = random.choice(hits)",
-                  '        audio_url = pick.get("audio") or pick.get("url") or ""',
-                  '        if not audio_url or not audio_url.startswith("http"):',
-                  '            return ""',
-                  '        out_mp3 = TEMP_DIR / f"{prefix}_music.mp3"',
-                  "        out_mp3.write_bytes(requests.get(audio_url, timeout=30).content)",
-                  "        return str(out_mp3) if out_mp3.exists() and out_mp3.stat().st_size > 1000 else \"\"",
-                  "    except Exception:",
-                  '        return ""',
-              ],
-              "engine12/music_mixer_worker8.py": [
-                  "import subprocess",
-                  "from pathlib import Path",
-                  "from config9.paths3 import TEMP_DIR, track_used",
-                  "",
-                  "def mix_voice_and_music(prefix: str, voice_mp3: str, music_mp3: str, duration: float) -> str:",
-                  '    track_used("engine12/music_mixer_worker8.py")',
-                  "    if not music_mp3 or not Path(music_mp3).exists() or Path(music_mp3).stat().st_size < 1000:",
-                  "        return voice_mp3",
-                  '    mixed_mp3 = str(TEMP_DIR / f"{prefix}_mixed_voice.mp3")',
-                  "    try:",
-                  "        subprocess.run(",
-                  "            [",
-                  '                "ffmpeg", "-y",',
-                  '                "-i", voice_mp3,',
-                  '                "-stream_loop", "-1", "-i", music_mp3,',
-                  '                "-filter_complex", "[1:a]volume=0.14[bg];[0:a][bg]amix=inputs=2:duration=first:dropout_transition=2[aout]",',
-                  '                "-map", "[aout]",',
-                  '                "-t", str(duration),',
-                  '                "-c:a", "libmp3lame", "-q:a", "4",',
-                  "                mixed_mp3,",
-                  "            ],",
-                  "            check=True,",
-                  "        )",
-                  "        return mixed_mp3 if Path(mixed_mp3).exists() else voice_mp3",
-                  "    except Exception:",
-                  "        return voice_mp3",
-                  "",
-                  "def status() -> str:",
-                  '    track_used("engine12/music_mixer_worker8.py")',
-                  '    return "ready"',
-              ],
-              "engine12/clip_cutter_worker3.py": [
-                  "from config9.paths3 import track_used",
-                  "",
-                  "def status() -> str:",
-                  '    track_used("engine12/clip_cutter_worker3.py")',
-                  '    return "ready"',
-              ],
-              "engine12/composer_worker4.py": [
-                  "from config9.paths3 import track_used",
-                  "",
-                  "def status() -> str:",
-                  '    track_used("engine12/composer_worker4.py")',
-                  '    return "ready"',
-              ],
-              "engine12/job_queue_worker7.py": [
-                  "from config9.paths3 import track_used",
-                  "",
-                  "def status() -> str:",
-                  '    track_used("engine12/job_queue_worker7.py")',
-                  '    return "ready"',
-              ],
-              "engine12/status10.py": [
-                  "from config9.paths3 import track_used",
-                  "",
-                  "def status() -> str:",
-                  '    track_used("engine12/status10.py")',
-                  '    return "ready"',
-              ],
-              "engine12/voice_mixer_worker11.py": [
-                  "from config9.paths3 import track_used",
-                  "",
-                  "def status() -> str:",
-                  '    track_used("engine12/voice_mixer_worker11.py")',
-                  '    return "ready"',
-              ],
-          }
-
-          results = []
-          for rel, lines in MODULES.items():
-              results.append(write_module(rel, lines, replace_stub=True))
-
-          # 1) Fix wrong track_used path in .github/workflows/Video Generator.yml
-          vg_path = ROOT / ".github" / "workflows" / "Video Generator.yml"
-          if vg_path.exists():
-              vg_txt = vg_path.read_text(encoding="utf-8", errors="ignore")
-              wrong = ".github1/workflows1.1/Video generator1.1.1.yml"
-              right = ".github/workflows/Video Generator.yml"
-              if wrong in vg_txt:
-                  bak = BACKUP_DIR / ".github" / "workflows" / "Video Generator.yml"
-                  bak.parent.mkdir(parents=True, exist_ok=True)
-                  shutil.copy2(vg_path, bak)
-                  vg_path.write_text(vg_txt.replace(wrong, right), encoding="utf-8")
-                  results.append("FIXED: track_used path in Video Generator.yml")
-
-          # 2) Fix stream-copy concat in engine12/ffmpeg_render_worker5.py
-          ff_path = ROOT / "engine12" / "ffmpeg_render_worker5.py"
-          if ff_path.exists():
-              ff_txt = ff_path.read_text(encoding="utf-8", errors="ignore")
-              old_c = '["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat_list), "-c", "copy", final_mp4]'
-              new_c = (
-                  '["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat_list), '
-                  '"-c:v", "libx264", "-preset", "veryfast", "-r", "30", "-pix_fmt", "yuv420p", '
-                  '"-c:a", "aac", "-ar", "44100", "-ac", "2", final_mp4]'
-              )
-              if old_c in ff_txt:
-                  bak = BACKUP_DIR / "engine12" / "ffmpeg_render_worker5.py"
-                  bak.parent.mkdir(parents=True, exist_ok=True)
-                  shutil.copy2(ff_path, bak)
-                  ff_path.write_text(ff_txt.replace(old_c, new_c), encoding="utf-8")
-                  results.append("UPGRADED: concat re-encode in engine12/ffmpeg_render_worker5.py")
-
-          # 3) Wire background music + error_monitor into engine12/pipeline_worker9.py safely
-          pipe_path = ROOT / "engine12" / "pipeline_worker9.py"
-          if pipe_path.exists():
-              pipe_txt = pipe_path.read_text(encoding="utf-8", errors="ignore")
-              if "mix_voice_and_music" not in pipe_txt and "synthesize_hindi_voice(" in pipe_txt:
-                  bak = BACKUP_DIR / "engine12" / "pipeline_worker9.py"
-                  bak.parent.mkdir(parents=True, exist_ok=True)
-                  shutil.copy2(pipe_path, bak)
-                  updated_pipe = [
-                      "from config9.paths3 import TEMP_DIR, track_used",
-                      "from engine12.history_worker6 import load_used_ids, save_used_id",
-                      "from islamic_data18.get_hadith_fetching3 import fetch_daily_islamic_content",
-                      "from ai_text6.base2 import generate_script_bundle",
-                      "from tts_voice25.tts_base4 import synthesize_hindi_voice",
-                      "from engine12.audio_utils_worker2 import get_audio_duration",
-                      "from stock_media23.pexels_video_fetching5 import fetch_background_media",
-                      "from stock_media23.pixabay_music_fetching6 import fetch_pixabay_music",
-                      "from engine12.music_mixer_worker8 import mix_voice_and_music",
-                      "from video_main26.composer_image_worker4 import render_three_lang_overlay",
-                      "from intro_3_to_5sec17.intro_maker_worker4 import build_dynamic_intro_card",
-                      "from outro_3_to_5sec21.outro_maker_worker5 import build_dynamic_outro_card",
-                      "from cta_3_to_5sec10.cta_maker_worker4 import build_dynamic_cta_card",
-                      "from engine12.ffmpeg_render_worker5 import render_complete_video",
-                      "from gdrive_upload15.gdrive_upload_worker5 import upload_to_gdrive",
-                      "from error_monitor14.error_collector3 import record_error",
-                      "from error_monitor14.health_check_worker5 import run_health_check",
-                      "",
-                      'def run_video_pipeline(mode: str = "story", target_sec: int = 50, live_send: bool = True) -> dict:',
-                      '    track_used("engine12/pipeline_worker9.py")',
-                      "    run_health_check()",
-                      "    try:",
-                      "        used_ids = load_used_ids()",
-                      "        content = fetch_daily_islamic_content(used_ids)",
-                      "        script = generate_script_bundle(content, mode=mode)",
-                      "",
-                      '        voice_path = str(TEMP_DIR / f"{mode}_voice.mp3")',
-                      '        synthesize_hindi_voice(script["hindi_narration"], voice_path)',
-                      "        duration = get_audio_duration(voice_path)",
-                      "        music_path = fetch_pixabay_music(mode)",
-                      "        final_voice_path = mix_voice_and_music(mode, voice_path, music_path, duration)",
-                      "",
-                      "        bg_media = fetch_background_media(mode)",
-                      "        overlays = [",
-                      "            render_three_lang_overlay(mode, idx, seg)",
-                      '            for idx, seg in enumerate(script.get("segments", []))',
-                      "        ]",
-                      "",
-                      '        intro_png = build_dynamic_intro_card(mode, script, content.get("hijri", ""))',
-                      "        outro_png = build_dynamic_outro_card(mode, script)",
-                      "        cta_png = build_dynamic_cta_card(mode, script)",
-                      "",
-                      "        final_video = render_complete_video(",
-                      "            prefix=mode,",
-                      "            bg_media=bg_media,",
-                      "            overlays=overlays,",
-                      "            voice_mp3=final_voice_path,",
-                      "            duration=duration,",
-                      "            intro_png=intro_png,",
-                      "            outro_png=outro_png,",
-                      "            cta_png=cta_png,",
-                      "        )",
-                      "",
-                      '        save_used_id(content.get("id", ""))',
-                      "        gdrive_id = upload_to_gdrive(final_video, mode)",
-                      "",
-                      "        return {",
-                      '            "status": "success",',
-                      '            "mode": mode,',
-                      '            "output": final_video,',
-                      '            "provider": script.get("provider"),',
-                      '            "gdrive_file_id": gdrive_id,',
-                      "        }",
-                      "    except Exception as exc:",
-                      '        record_error(f"pipeline_{mode}", exc)',
-                      "        raise",
-                  ]
-                  pipe_path.write_text("\n".join(updated_pipe) + "\n", encoding="utf-8")
-                  results.append("WIRED: music mixer + error monitor in engine12/pipeline_worker9.py")
-
-          print("\n".join(results))
-          (ROOT / "engine12" / "temp" / "heal_report.json").write_text(
-              json.dumps({"results": results}, ensure_ascii=False, indent=2),
-              encoding="utf-8",
-          )
+          if mode == "all":
+              for fn in (run_story, run_short, run_long):
+                  print(json.dumps(fn(live_send=live), ensure_ascii=False))
+          elif mode == "long":
+              print(json.dumps(run_long(live_send=live), ensure_ascii=False))
+          elif mode == "short":
+              print(json.dumps(run_short(live_send=live), ensure_ascii=False))
+          else:
+              print(json.dumps(run_story(live_send=live), ensure_ascii=False))
           PY
 
-      - name: "🧪 Full Syntax & Import Check"
-        if: ${{ inputs.run_smoke_check }}
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          python -m compileall -q .
-          python -c "import importlib; mods=['config9','color8','arabic7','english13','hindi16','emoji11','ai_text6','islamic_data18','stock_media23','tts_voice25','gdrive_upload15','error_monitor14.error_classifier2','error_monitor14.error_collector3','error_monitor14.error_reporter4','error_monitor14.health_check_worker5','logo19.__init__1','engine12.music_mixer_worker8','engine12.pipeline_worker9']; [importlib.import_module(m) for m in mods]; print('ALL_MODULES_OK')"
-
-      - name: "📨 Send Heal Report to Telegram"
+      - name: "📨 Send Output Video to Telegram"
         if: ${{ !cancelled() && inputs.send_telegram }}
         shell: bash
         run: |
-          set +e
           if [ -z "${TELEGRAM_TOKEN:-}" ] || [ -z "${TELEGRAM_CHAT_ID:-}" ]; then
-            echo "Telegram secrets missing; skipping."
-            exit 0
+            echo "⚠️ Telegram secrets missing"; exit 0
           fi
-          curl -fsS -X POST "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage" \
-            -d "chat_id=${TELEGRAM_CHAT_ID}" \
-            -d "text=✅ Sawaj Studio Heal & Bootstrap completed successfully." >/dev/null || true
+          for mp4 in engine12/temp/*_final_output.mp4; do
+            [ -f "$mp4" ] || continue
+            curl -fsS --max-time 300 -X POST "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendVideo" \
+              -F "chat_id=${TELEGRAM_CHAT_ID}" \
+              -F "caption=✅ $(basename "$mp4") | Sawaj Studio" \
+              -F "supports_streaming=true" \
+              -F "video=@${mp4}"
+          done
 
-      - name: "💾 Commit Changes"
+      - name: "💾 Save Used History"
         if: ${{ !cancelled() }}
         shell: bash
         run: |
-          set -Eeuo pipefail
-          git config user.name "Sawaj Studio Bot"
-          git config user.email "bot@users.noreply.github.com"
-          git add -A
-          git reset -- engine12/temp/ engine12/logs/ || true
-          if ! git diff --staged --quiet; then
-            git commit -m "chore: heal incomplete modules, music mixer, and error monitor"
-            git pull --rebase --autostash || true
-            git push
-          else
-            echo "No changes to commit."
+          if [ -f "engine12/state12.1/used_history1.json" ]; then
+            git config user.name "Sawaj Studio Bot"
+            git config user.email "bot@users.noreply.github.com"
+            git add -f engine12/state12.1/used_history1.json
+            if ! git diff --staged --quiet; then
+              git commit -m "chore: update anti-duplicate history"
+              git pull --rebase --autostash || true
+              git push || true
+            fi
           fi
+
+      - name: "📦 Upload Video Artifacts"
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: sawaj-videos-${{ inputs.video_mode }}-${{ github.run_number }}
+          path: |
+            engine12/temp/*_final_output.mp4
+            engine12/state12.1/used_history1.json
+          if-no-files-found: warn
+          retention-days: 14
