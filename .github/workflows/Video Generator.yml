@@ -85,6 +85,8 @@ jobs:
           set -Eeuo pipefail
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends ffmpeg fonts-noto-core fonts-noto-color-emoji curl >/dev/null
+          ffmpeg -version | head -n 1
+          ffprobe -version | head -n 1
 
       - name: "📦 Install Python Libraries"
         shell: bash
@@ -93,33 +95,50 @@ jobs:
           python -m pip install --upgrade pip
           pip install --quiet -r requirements4.txt
 
+      - name: "🧹 Prepare Temp & Logs"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          mkdir -p engine12/temp engine12/logs engine12/state12.1
+          rm -f engine12/logs/used_files.log engine12/temp/*
+
       - name: "🎬 Run Video Generator"
         shell: bash
         run: |
           set -Eeuo pipefail
-          rm -f engine12/logs/used_files.log
           python - <<'PY'
-          import json, os
+          import json
+          import os
+          from pathlib import Path
           from config9.paths3 import track_used
           from long_3_to_10min20.runner_worker3 import run as run_long
           from short_1_to_2min22.runner_worker3 import run as run_short
           from story_50_to_55sec24.runner_worker3 import run as run_story
 
-          track_used(".github1/workflows1.1/Video generator1.1.1.yml")
+          track_used(".github/workflows/Video Generator.yml")
           track_used("requirements4.txt")
 
-          mode = os.getenv("VIDEO_MODE", "story")
-          live = os.getenv("SEND_TELEGRAM", "true").lower() == "true"
+          mode = os.getenv("VIDEO_MODE", "story").strip().lower()
+          live = os.getenv("SEND_TELEGRAM", "true").strip().lower() == "true"
 
-          if mode == "all":
-              for fn in (run_story, run_short, run_long):
-                  print(json.dumps(fn(live_send=live), ensure_ascii=False))
-          elif mode == "long":
-              print(json.dumps(run_long(live_send=live), ensure_ascii=False))
-          elif mode == "short":
-              print(json.dumps(run_short(live_send=live), ensure_ascii=False))
-          else:
-              print(json.dumps(run_story(live_send=live), ensure_ascii=False))
+          runners = {
+              "story": [("story", run_story)],
+              "short": [("short", run_short)],
+              "long": [("long", run_long)],
+              "all": [("story", run_story), ("short", run_short), ("long", run_long)],
+          }
+          selected = runners.get(mode, [("story", run_story)])
+
+          for label, fn in selected:
+              res = fn(live_send=live)
+              out_path = res.get("output") if isinstance(res, dict) else None
+              valid_mp4 = bool(out_path and Path(out_path).is_file() and Path(out_path).stat().st_size > 1024)
+              if isinstance(res, dict):
+                  res["output_verified"] = valid_mp4
+                  res["output_bytes"] = Path(out_path).stat().st_size if valid_mp4 else 0
+              print(json.dumps({"runner": label, "result": res}, ensure_ascii=False))
+              if not valid_mp4:
+                  raise RuntimeError(f"Output video missing or empty for mode '{label}': {out_path}")
           PY
 
       - name: "📨 Send Output Video to Telegram"
@@ -131,8 +150,9 @@ jobs:
             echo "⚠️ TELEGRAM_API_REPORT_TOKEN ya TELEGRAM_API_REPORT_CHAT_ID missing hai!"
             exit 0
           fi
+          shopt -s nullglob
           for mp4 in engine12/temp/*_final_output.mp4; do
-            [ -f "$mp4" ] || continue
+            [ -s "$mp4" ] || continue
             curl -fsS --max-time 300 -X POST "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendVideo" \
               -F "chat_id=${TELEGRAM_CHAT_ID}" \
               -F "caption=✅ $(basename "$mp4") | Sawaj Studio" \
@@ -166,7 +186,7 @@ jobs:
               rel = p.as_posix().lstrip("./")
               if p.name.startswith("__init__") and p.suffix == ".py":
                   return True
-              if p.suffix in {".mp4", ".mp3", ".png", ".json"} and p.stat().st_size > 0:
+              if p.suffix in {".mp4", ".mp3", ".png", ".json"} and p.exists() and p.stat().st_size > 0:
                   return True
               return rel in used_set
 
