@@ -1,0 +1,1 @@
+MODE_NAME = "short"
