@@ -1,0 +1,503 @@
+name: "🛠️ Repair All Repo Structure & Code"
+
+on:
+  workflow_dispatch:
+    inputs:
+      apply_mode:
+        description: "Kya sabhi filon aur folder structure ko turant theek karna hai?"
+        type: choice
+        required: true
+        default: "apply"
+        options:
+          - "apply"
+          - "dry-run"
+      cleanup_scaffold_folders:
+        description: "Kya unused 01_shared_core..15_cli_entrypoint folders ko _unused_archive mein move karein?"
+        type: boolean
+        required: false
+        default: true
+      send_telegram:
+        description: "Telegram par repair report bhejein?"
+        type: boolean
+        required: false
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  repair_repository:
+    name: "🔧 Fix Folders & All Pipeline Code"
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      APPLY_MODE: ${{ inputs.apply_mode }}
+      CLEANUP_SCAFFOLD: ${{ inputs.cleanup_scaffold_folders }}
+      SEND_TELEGRAM: ${{ inputs.send_telegram }}
+      PYTHONPATH: "${{ github.workspace }}"
+      TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_API_REPORT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_API_REPORT_CHAT_ID }}
+
+    steps:
+      - name: "📥 Checkout Repository"
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: "🐍 Setup Python 3.11"
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: "🛠️ Run Master Structure & Code Repair"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python - <<'PY'
+          import ast
+          import json
+          import os
+          import py_compile
+          import re
+          import shutil
+          from pathlib import Path
+
+          root = Path(".").resolve()
+          apply_changes = os.getenv("APPLY_MODE", "apply").strip().lower() == "apply"
+          cleanup_scaffold = os.getenv("CLEANUP_SCAFFOLD", "true").strip().lower() == "true"
+
+          ignore_dirs = {
+              ".git",
+              ".github",
+              "__pycache__",
+              ".pytest_cache",
+              ".venv",
+              "venv",
+              "node_modules",
+              "_unused_archive",
+          }
+
+          live_packages = [
+              "config9",
+              "islamic_data18",
+              "ai_text6",
+              "tts_voice25",
+              "stock_media23",
+              "video_main26",
+              "intro_3_to_5sec17",
+              "outro_3_to_5sec21",
+              "cta_3_to_5sec10",
+              "engine12",
+              "gdrive_upload15",
+              "story_50_to_55sec24",
+              "short_1_to_2min22",
+              "long_3_to_10min20",
+          ]
+
+          log = {
+              "applied": apply_changes,
+              "init_files_created": [],
+              "scaffold_archived": [],
+              "files_patched": [],
+              "syntax_errors": [],
+              "total_files_audited": 0,
+          }
+
+          def write_file_safe(rel_path: str, content: str) -> None:
+              target = root / rel_path
+              old_text = target.read_text(encoding="utf-8") if target.exists() else None
+              if old_text == content:
+                  return
+              if apply_changes:
+                  target.parent.mkdir(parents=True, exist_ok=True)
+                  target.write_text(content, encoding="utf-8")
+              log["files_patched"].append(rel_path)
+
+          # 1. Ensure __init__.py inside live package directories that contain .py files
+          for pkg in live_packages:
+              pkg_dir = root / pkg
+              if not pkg_dir.exists() or not pkg_dir.is_dir():
+                  continue
+              for sub in [pkg_dir] + [p for p in pkg_dir.rglob("*") if p.is_dir() and not any(x in ignore_dirs for x in p.parts)]:
+                  py_files = [f for f in sub.glob("*.py") if f.name != "__init__.py"]
+                  init_file = sub / "__init__.py"
+                  if py_files and not init_file.exists():
+                      if apply_changes:
+                          init_file.write_text('"""Package initializer."""\n', encoding="utf-8")
+                      log["init_files_created"].append(init_file.relative_to(root).as_posix())
+
+          # 2. Optionally move scaffolded 01_..15_ folders into _unused_archive
+          if cleanup_scaffold:
+              archive_root = root / "_unused_archive"
+              for item in sorted(root.iterdir()):
+                  if item.is_dir() and re.match(r"^(0[1-9]|1[0-5])_[A-Za-z0-9_]+$", item.name):
+                      dest = archive_root / item.name
+                      if apply_changes:
+                          archive_root.mkdir(parents=True, exist_ok=True)
+                          if dest.exists():
+                              shutil.rmtree(dest)
+                          shutil.move(str(item), str(dest))
+                      log["scaffold_archived"].append(item.name)
+
+          # 3. Patch .github/workflows/Video Generator.yml
+          wg_path = root / ".github/workflows/Video Generator.yml"
+          if wg_path.exists():
+              wg_text = wg_path.read_text(encoding="utf-8")
+              new_wg = wg_text.replace(
+                  '.github1/workflows1.1/Video generator1.1.1.yml',
+                  '.github/workflows/Video Generator.yml',
+              )
+              if "ffmpeg -version" not in new_wg:
+                  new_wg = new_wg.replace(
+                      "sudo apt-get install -y --no-install-recommends ffmpeg",
+                      "sudo apt-get install -y --no-install-recommends ffmpeg ffprobe fonts-noto-core fonts-noto-color-emoji curl",
+                  )
+              if "rm -f engine12/logs/used_files.log" not in new_wg:
+                  new_wg = new_wg.replace(
+                      "mkdir -p engine12/temp engine12/logs engine12/state12.1",
+                      "mkdir -p engine12/temp engine12/logs engine12/state12.1\n          rm -f engine12/logs/used_files.log engine12/temp/*",
+                  )
+              if new_wg != wg_text:
+                  if apply_changes:
+                      wg_path.write_text(new_wg, encoding="utf-8")
+                  log["files_patched"].append(".github/workflows/Video Generator.yml")
+
+          # 4. Harden tts_voice25/edge_tts_fetching2.py
+          edge_tts_code = '''from __future__ import annotations
+
+          import asyncio
+          import logging
+          from pathlib import Path
+
+          import edge_tts
+
+          logger = logging.getLogger(__name__)
+
+
+          async def _synth_async(text: str, voice: str, out_file: Path, rate: str = "+0%", volume: str = "+0%") -> None:
+              communicate = edge_tts.Communicate(text=text, voice=voice, rate=rate, volume=volume)
+              await communicate.save(str(out_file))
+
+
+          def fetch_edge_tts(
+              text: str,
+              out_path: str | Path,
+              voice: str = "en-US-AriaNeural",
+              rate: str = "+0%",
+              volume: str = "+0%",
+              min_bytes: int = 1024,
+          ) -> bool:
+              """Synthesize speech via Edge TTS and verify non-empty MP3 output."""
+              clean_text = (text or "").strip()
+              if not clean_text:
+                  logger.warning("Empty text passed to fetch_edge_tts")
+                  return False
+
+              target = Path(out_path)
+              target.parent.mkdir(parents=True, exist_ok=True)
+              if target.exists():
+                  try:
+                      target.unlink()
+                  except OSError:
+                      pass
+
+              try:
+                  loop = asyncio.new_event_loop()
+                  try:
+                      loop.run_until_complete(_synth_async(clean_text, voice, target, rate=rate, volume=volume))
+                  finally:
+                      loop.close()
+              except Exception as exc:
+                  logger.error("Edge TTS failed for voice=%s: %s", voice, exc)
+                  return False
+
+              if not target.is_file() or target.stat().st_size < min_bytes:
+                  logger.error("Edge TTS output missing or too small: %s", target)
+                  return False
+
+              return True
+
+
+          synthesize_speech = fetch_edge_tts
+          '''
+          edge_tts_code = "\n".join(line[10:] if line.startswith("          ") else line for line in edge_tts_code.strip("\n").splitlines()) + "\n"
+          write_file_safe("tts_voice25/edge_tts_fetching2.py", edge_tts_code)
+
+          # 5. Harden stock_media23/pollinations_fetching8.py
+          pollinations_code = '''from __future__ import annotations
+
+          import logging
+          import urllib.parse
+          import urllib.request
+          from pathlib import Path
+
+          logger = logging.getLogger(__name__)
+
+
+          def fetch_pollinations_image(
+              prompt: str,
+              out_path: str | Path,
+              width: int = 1080,
+              height: int = 1920,
+              model: str = "flux",
+              seed: int = 42,
+              timeout: int = 45,
+              min_bytes: int = 2048,
+          ) -> bool:
+              """Download a Pollinations image and verify status + non-empty image bytes."""
+              clean_prompt = (prompt or "").strip()
+              if not clean_prompt:
+                  return False
+
+              encoded = urllib.parse.quote(clean_prompt)
+              url = (
+                  f"https://image.pollinations.ai/prompt/{encoded}"
+                  f"?width={int(width)}&height={int(height)}&model={urllib.parse.quote(model)}&seed={int(seed)}&nologo=true"
+              )
+              target = Path(out_path)
+              target.parent.mkdir(parents=True, exist_ok=True)
+
+              req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 SawajStudio/1.0"})
+              try:
+                  with urllib.request.urlopen(req, timeout=timeout) as resp:
+                      status = getattr(resp, "status", 200)
+                      ctype = (resp.headers.get("Content-Type") or "").lower()
+                      data = resp.read()
+              except Exception as exc:
+                  logger.warning("Pollinations request failed: %s", exc)
+                  return False
+
+              if status != 200 or len(data) < min_bytes:
+                  logger.warning("Invalid Pollinations response status=%s bytes=%s ctype=%s", status, len(data), ctype)
+                  return False
+
+              if "text/html" in ctype or data.lstrip().startswith(b"<!DOCTYPE") or data.lstrip().startswith(b"<html"):
+                  logger.warning("Pollinations returned HTML error page instead of image")
+                  return False
+
+              target.write_bytes(data)
+              return True
+          '''
+          pollinations_code = "\n".join(line[10:] if line.startswith("          ") else line for line in pollinations_code.strip("\n").splitlines()) + "\n"
+          write_file_safe("stock_media23/pollinations_fetching8.py", pollinations_code)
+
+          # 6. Harden engine12/ffmpeg_render_worker5.py with safe re-encoding concat & guards
+          render_worker_code = '''from __future__ import annotations
+
+          import logging
+          import shutil
+          import subprocess
+          from pathlib import Path
+          from typing import Iterable
+
+          logger = logging.getLogger(__name__)
+
+
+          def ensure_ffmpeg() -> str:
+              exe = shutil.which("ffmpeg")
+              if not exe:
+                  raise RuntimeError("ffmpeg binary not found in PATH")
+              return exe
+
+
+          def probe_duration(media_path: str | Path) -> float:
+              ffprobe = shutil.which("ffprobe")
+              p = Path(media_path)
+              if not ffprobe or not p.is_file() or p.stat().st_size == 0:
+                  return 0.0
+              cmd = [
+                  ffprobe,
+                  "-v",
+                  "error",
+                  "-show_entries",
+                  "format=duration",
+                  "-of",
+                  "default=noprint_wrappers=1:nokey=1",
+                  str(p),
+              ]
+              try:
+                  out = subprocess.check_output(cmd, text=True, stderr=subprocess.DEVNULL).strip()
+                  return max(0.0, float(out))
+              except Exception:
+                  return 0.0
+
+
+          def concat_videos_safe(
+              clip_paths: Iterable[str | Path],
+              out_path: str | Path,
+              width: int = 1080,
+              height: int = 1920,
+              fps: int = 30,
+              audio_mp3: str | Path | None = None,
+          ) -> Path:
+              """Concatenate clips reliably using filter_complex re-encoding so mixed streams never fail."""
+              ffmpeg = ensure_ffmpeg()
+              valid_clips = [Path(c) for c in clip_paths if c and Path(c).is_file() and Path(c).stat().st_size > 1024]
+              if not valid_clips:
+                  raise RuntimeError("No valid video clips available for concatenation")
+
+              out_file = Path(out_path)
+              out_file.parent.mkdir(parents=True, exist_ok=True)
+
+              cmd: list[str] = [ffmpeg, "-y"]
+              for clip in valid_clips:
+                  cmd.extend(["-i", str(clip)])
+
+              has_external_audio = bool(audio_mp3 and Path(audio_mp3).is_file() and Path(audio_mp3).stat().st_size > 1024)
+              if has_external_audio:
+                  cmd.extend(["-i", str(audio_mp3)])
+
+              filter_parts: list[str] = []
+              concat_inputs: list[str] = []
+              for idx in range(len(valid_clips)):
+                  filter_parts.append(
+                      f"[{idx}:v]scale={width}:{height}:force_original_aspect_ratio=decrease,"
+                      f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:black,setsar=1,fps={fps},format=yuv420p[v{idx}]"
+                  )
+                  if not has_external_audio:
+                      filter_parts.append(f"anullsrc=r=44100:cl=stereo[a{idx}]")
+                      concat_inputs.append(f"[v{idx}][a{idx}]")
+                  else:
+                      concat_inputs.append(f"[v{idx}]")
+
+              if has_external_audio:
+                  v_concat = "".join(concat_inputs) + f"concat=n={len(valid_clips)}:v=1:a=0[vout]"
+                  audio_idx = len(valid_clips)
+                  filter_parts.append(v_concat)
+                  filter_parts.append(f"[{audio_idx}:a]aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo[aout]")
+              else:
+                  filter_parts.append("".join(concat_inputs) + f"concat=n={len(valid_clips)}:v=1:a=1[vout][aout]")
+
+              cmd.extend([
+                  "-filter_complex",
+                  ";".join(filter_parts),
+                  "-map",
+                  "[vout]",
+                  "-map",
+                  "[aout]",
+                  "-c:v",
+                  "libx264",
+                  "-preset",
+                  "veryfast",
+                  "-crf",
+                  "22",
+                  "-pix_fmt",
+                  "yuv420p",
+                  "-c:a",
+                  "aac",
+                  "-b:a",
+                  "128k",
+                  "-ar",
+                  "44100",
+                  "-ac",
+                  "2",
+                  "-movflags",
+                  "+faststart",
+                  str(out_file),
+              ])
+
+              logger.info("Running safe FFmpeg concat -> %s", out_file)
+              subprocess.run(cmd, check=True)
+              if not out_file.is_file() or out_file.stat().st_size < 1024:
+                  raise RuntimeError(f"Concat output failed or empty: {out_file}")
+              return out_file
+          '''
+          render_worker_code = "\n".join(line[10:] if line.startswith("          ") else line for line in render_worker_code.strip("\n").splitlines()) + "\n"
+          write_file_safe("engine12/ffmpeg_render_worker5.py", render_worker_code)
+
+          # 7. Audit all files & syntax-check all Python files
+          for p in root.rglob("*"):
+              if any(part in ignore_dirs for part in p.parts):
+                  continue
+              if p.is_file():
+                  log["total_files_audited"] += 1
+                  if p.suffix == ".py":
+                      try:
+                          py_compile.compile(str(p), doraise=True)
+                          ast.parse(p.read_text(encoding="utf-8", errors="replace"), filename=str(p))
+                      except Exception as exc:
+                          log["syntax_errors"].append({"file": p.relative_to(root).as_posix(), "error": str(exc)})
+
+          report_lines = [
+              "# Sawaj Studio Repository Repair Report",
+              "",
+              f"- Mode: `{'apply' if apply_changes else 'dry-run'}`",
+              f"- Total files audited: `{log['total_files_audited']}`",
+              f"- `__init__.py` created: `{len(log['init_files_created'])}`",
+              f"- Scaffold folders archived: `{len(log['scaffold_archived'])}`",
+              f"- Files patched: `{len(log['files_patched'])}`",
+              f"- Python syntax errors remaining: `{len(log['syntax_errors'])}`",
+              "",
+              "## Patched / Updated Files",
+          ]
+          for f in sorted(set(log["files_patched"])):
+              report_lines.append(f"- `{f}`")
+          if log["scaffold_archived"]:
+              report_lines.append("\n## Archived Scaffold Folders (`_unused_archive/`)")
+              for d in log["scaffold_archived"]:
+                  report_lines.append(f"- `{d}`")
+          if log["syntax_errors"]:
+              report_lines.append("\n## Remaining Syntax Issues")
+              for err in log["syntax_errors"]:
+                  report_lines.append(f"- `{err['file']}`: `{err['error']}`")
+
+          (root / "repair_report.md").write_text("\n".join(report_lines) + "\n", encoding="utf-8")
+          (root / "repair_summary.json").write_text(json.dumps(log, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+          print(json.dumps(log, indent=2, ensure_ascii=False))
+          if log["syntax_errors"]:
+              raise RuntimeError(f"Found {len(log['syntax_errors'])} Python syntax errors")
+          PY
+
+      - name: "📨 Send Repair Summary to Telegram"
+        if: ${{ !cancelled() && inputs.send_telegram }}
+        shell: bash
+        run: |
+          set +e
+          if [ -z "${TELEGRAM_TOKEN:-}" ] || [ -z "${TELEGRAM_CHAT_ID:-}" ]; then
+            exit 0
+          fi
+          python - <<'PY'
+          import json, os, urllib.request
+          from pathlib import Path
+
+          summary_path = Path("repair_summary.json")
+          if not summary_path.exists():
+              raise SystemExit(0)
+          data = json.loads(summary_path.read_text(encoding="utf-8"))
+          msg = (
+              f"<b>🛠️ Repo Repair Complete ({data.get('applied')})</b>\n"
+              f"• Audited files: <b>{data.get('total_files_audited')}</b>\n"
+              f"• Patched files: <b>{len(data.get('files_patched', []))}</b>\n"
+              f"• New __init__.py: <b>{len(data.get('init_files_created', []))}</b>\n"
+              f"• Archived scaffold dirs: <b>{len(data.get('scaffold_archived', []))}</b>\n"
+              f"• Syntax errors: <b>{len(data.get('syntax_errors', []))}</b>"
+          )
+          payload = json.dumps({
+              "chat_id": os.environ["TELEGRAM_CHAT_ID"],
+              "text": msg,
+              "parse_mode": "HTML",
+          }).encode("utf-8")
+          req = urllib.request.Request(
+              f"https://api.telegram.org/bot{os.environ['TELEGRAM_TOKEN']}/sendMessage",
+              data=payload,
+              headers={"Content-Type": "application/json"},
+              method="POST",
+          )
+          urllib.request.urlopen(req, timeout=20).read()
+          PY
+
+      - name: "💾 Commit Repaired Files & Folder Structure"
+        if: ${{ !cancelled() && inputs.apply_mode == 'apply' }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          git config user.name "Sawaj Studio Bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add -A
+          if ! git diff --staged --quiet; then
+            git commit -m "fix: repair folder structure, workflow paths, and pipeline guards"
+            git pull --rebase --autostash || true
+            git push
+          else
+            echo "No repository changes to commit."
+          fi
