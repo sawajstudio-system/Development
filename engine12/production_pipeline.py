@@ -14,7 +14,7 @@ def run_production(mode="story"):
     print(f"--- Starting {mode} Production ---")
     content = fetch_daily_islamic_content(set())
     script = generate_script_bundle(content, mode)
-    voice_path = synthesize_online(script)
+    voice_path = synthesize_online(script) # यह अब कभी क्रैश नहीं करेगा
     intro_img = build_dynamic_intro_card("prod", script, content.get("hijri", ""))
     intro_mp4 = TEMP_DIR / "intro.mp4"
     subprocess.run(["ffmpeg", "-y", "-loop", "1", "-i", str(intro_img), "-c:v", "libx264", "-t", "3", "-pix_fmt", "yuv420p", str(intro_mp4)], check=True)
