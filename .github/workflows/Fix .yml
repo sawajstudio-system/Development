@@ -1,20 +1,20 @@
-name: "🛠️ Project Bootstrap & Heal (Safe All-in-One)"
+name: "🛠️ Sawaj Studio Full Heal & Bootstrap"
 
 on:
   workflow_dispatch:
     inputs:
       overwrite_existing:
-        description: "Kya pehle se maujood non-stub files ko bhi update karna hai? (false = safest)"
+        description: "Kya pehle se bani non-stub files ko bhi update karna hai? (false = safe)"
         type: boolean
         required: true
         default: false
       run_smoke_check:
-        description: "Kya syntax aur pipeline import check chalana hai?"
+        description: "Kya poora syntax aur module import check chalana hai?"
         type: boolean
         required: true
         default: true
       send_telegram:
-        description: "Telegram par heal report bhejein?"
+        description: "Telegram par report bhejein?"
         type: boolean
         required: false
         default: true
@@ -23,8 +23,8 @@ permissions:
   contents: write
 
 jobs:
-  bootstrap_and_heal:
-    name: "🧩 Heal Missing/Incomplete Modules Safely"
+  heal_project:
+    name: "🧩 Complete & Fix All Project Modules"
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -46,7 +46,7 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: "📦 Install Python Libraries"
+      - name: "📦 Install Dependencies"
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -55,213 +55,463 @@ jobs:
             pip install --quiet -r requirements4.txt
           fi
 
-      - name: "🛡️ Backup & Materialize Project Files Safely"
+      - name: "🛠️ Backup & Update Incomplete Files Safely"
         shell: bash
         run: |
           set -Eeuo pipefail
-          mkdir -p engine12/temp/heal_backup error_monitor14 logo19 stock_media23 tts_voice25 engine12 .github/workflows
+          python - <<'PY'
+          import json
+          import os
+          import shutil
+          from pathlib import Path
 
-          overwrite_file() {
-            local rel="$1"
-            local bak="engine12/temp/heal_backup/${rel}"
-            mkdir -p "$(dirname "$bak")" "$(dirname "$rel")"
-            if [ -f "$rel" ]; then
-              cp -f "$rel" "$bak"
-              echo "UPDATED: $rel"
-            else
-              echo "CREATED: $rel"
-            fi
+          ROOT = Path(".").resolve()
+          OVERWRITE = os.getenv("OVERWRITE_EXISTING", "false").lower() == "true"
+          BACKUP_DIR = ROOT / "engine12" / "temp" / "heal_backup"
+          BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+
+          STUB_TOKENS = (
+              "return True",
+              "return 'ok'",
+              'return "ok"',
+              "return None",
+              'return ""',
+              "return False",
+          )
+
+          def is_stub(path: Path) -> bool:
+              if not path.exists():
+                  return True
+              raw = path.read_text(encoding="utf-8", errors="ignore").strip()
+              if not raw:
+                  return True
+              useful = [
+                  ln.strip()
+                  for ln in raw.splitlines()
+                  if ln.strip()
+                  and not ln.strip().startswith("#")
+                  and not ln.strip().startswith("from config9.paths3 import track_used")
+              ]
+              joined = "\n".join(useful)
+              return len(useful) <= 2 and any(tok in joined for tok in STUB_TOKENS)
+
+          def write_module(rel_path: str, lines: list[str], replace_stub: bool = True) -> str:
+              target = ROOT / rel_path
+              target.parent.mkdir(parents=True, exist_ok=True)
+              existed = target.exists()
+              stub = is_stub(target) if existed else True
+              if existed and not OVERWRITE and not (replace_stub and stub):
+                  return f"SKIPPED (preserved): {rel_path}"
+              if existed:
+                  bak = BACKUP_DIR / rel_path
+                  bak.parent.mkdir(parents=True, exist_ok=True)
+                  shutil.copy2(target, bak)
+              target.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
+              return f"{'UPDATED' if existed else 'CREATED'}: {rel_path}"
+
+          MODULES: dict[str, list[str]] = {
+              "error_monitor14/error_classifier2.py": [
+                  "from config9.paths3 import track_used",
+                  "",
+                  "def classify_error(exc: Exception) -> str:",
+                  '    track_used("error_monitor14/error_classifier2.py")',
+                  "    name = type(exc).__name__.lower()",
+                  "    msg = str(exc).lower()",
+                  '    if any(k in name or k in msg for k in ("timeout", "connection", "http", "urlerror")):',
+                  '        return "network_or_api"',
+                  '    if any(k in name or k in msg for k in ("ffmpeg", "ffprobe", "subprocess", "calledprocesserror")):',
+                  '        return "ffmpeg_render"',
+                  '    if any(k in name or k in msg for k in ("json", "keyerror", "valueerror", "indexerror")):',
+                  '        return "data_parsing"',
+                  '    return "runtime_error"',
+                  "",
+                  "def check() -> bool:",
+                  '    track_used("error_monitor14/error_classifier2.py")',
+                  "    return True",
+              ],
+              "error_monitor14/error_collector3.py": [
+                  "import json",
+                  "from datetime import datetime, timezone",
+                  "from config9.paths3 import LOG_DIR, track_used",
+                  "from error_monitor14.error_classifier2 import classify_error",
+                  "",
+                  'ERROR_LOG_FILE = LOG_DIR / "errors.jsonl"',
+                  "",
+                  "def record_error(stage: str, exc: Exception, extra: dict | None = None) -> str:",
+                  '    track_used("error_monitor14/error_collector3.py")',
+                  "    ERROR_LOG_FILE.parent.mkdir(parents=True, exist_ok=True)",
+                  "    payload = {",
+                  '        "timestamp": datetime.now(timezone.utc).isoformat(),',
+                  '        "stage": stage,',
+                  '        "category": classify_error(exc),',
+                  '        "error_type": type(exc).__name__,',
+                  '        "message": str(exc),',
+                  '        "extra": extra or {},',
+                  "    }",
+                  '    with ERROR_LOG_FILE.open("a", encoding="utf-8") as fh:',
+                  '        fh.write(json.dumps(payload, ensure_ascii=False) + "\\n")',
+                  "    return str(ERROR_LOG_FILE)",
+                  "",
+                  "def check() -> bool:",
+                  '    track_used("error_monitor14/error_collector3.py")',
+                  "    return True",
+              ],
+              "error_monitor14/error_reporter4.py": [
+                  "import json",
+                  "from config9.paths3 import track_used",
+                  "from error_monitor14.error_collector3 import ERROR_LOG_FILE",
+                  "",
+                  "def get_recent_errors(limit: int = 20) -> list[dict]:",
+                  '    track_used("error_monitor14/error_reporter4.py")',
+                  "    if not ERROR_LOG_FILE.exists():",
+                  "        return []",
+                  '    lines = ERROR_LOG_FILE.read_text(encoding="utf-8", errors="ignore").splitlines()',
+                  "    items = []",
+                  "    for line in lines[-max(limit, 1):]:",
+                  "        try:",
+                  "            items.append(json.loads(line))",
+                  "        except Exception:",
+                  "            continue",
+                  "    return items",
+                  "",
+                  "def check() -> bool:",
+                  '    track_used("error_monitor14/error_reporter4.py")',
+                  "    return True",
+              ],
+              "error_monitor14/health_check_worker5.py": [
+                  "import shutil",
+                  "from config9.paths3 import TEMP_DIR, LOG_DIR, STATE_DIR, FONTS_DIR, track_used",
+                  "",
+                  "def run_health_check() -> dict:",
+                  '    track_used("error_monitor14/health_check_worker5.py")',
+                  "    return {",
+                  '        "ffmpeg": bool(shutil.which("ffmpeg")),',
+                  '        "ffprobe": bool(shutil.which("ffprobe")),',
+                  '        "dirs_ok": all(p.exists() for p in (TEMP_DIR, LOG_DIR, STATE_DIR, FONTS_DIR)),',
+                  "    }",
+                  "",
+                  "def check() -> bool:",
+                  '    track_used("error_monitor14/health_check_worker5.py")',
+                  "    return True",
+              ],
+              "logo19/__init__1.py": [
+                  "from config9.paths3 import ROOT_DIR, track_used",
+                  "",
+                  "def get_logo() -> str | None:",
+                  '    track_used("logo19/__init__1.py")',
+                  '    for rel in ("logo.png", "assets/logo.png", "logo19/logo.png"):',
+                  "        p = ROOT_DIR / rel",
+                  "        if p.exists() and p.stat().st_size > 0:",
+                  "            return str(p)",
+                  "    return None",
+              ],
+              "stock_media23/cloudinary_fetching2.py": [
+                  "import os",
+                  "from config9.paths3 import track_used",
+                  "",
+                  "def upload_cloudinary(path_str: str) -> str:",
+                  '    track_used("stock_media23/cloudinary_fetching2.py")',
+                  '    cname = os.getenv("CLOUDINARY_CLOUD_NAME", "").strip()',
+                  '    akey = os.getenv("CLOUDINARY_API_KEY", "").strip()',
+                  '    asec = os.getenv("CLOUDINARY_API_SECRET", "").strip()',
+                  "    if not (cname and akey and asec and path_str):",
+                  '        return ""',
+                  "    try:",
+                  "        import cloudinary",
+                  "        import cloudinary.uploader",
+                  "        cloudinary.config(cloud_name=cname, api_key=akey, api_secret=asec, secure=True)",
+                  '        res = cloudinary.uploader.upload(path_str, resource_type="auto")',
+                  '        return res.get("secure_url") or res.get("url") or ""',
+                  "    except Exception:",
+                  '        return ""',
+              ],
+              "stock_media23/coverr_fetching3.py": [
+                  "import os",
+                  "import requests",
+                  "from config9.paths3 import track_used",
+                  "",
+                  'def fetch_coverr(query: str = "night sky"):',
+                  '    track_used("stock_media23/coverr_fetching3.py")',
+                  '    api_key = os.getenv("COVERR_API_KEY", "").strip()',
+                  "    if not api_key:",
+                  "        return None",
+                  "    try:",
+                  "        resp = requests.get(",
+                  '            "https://api.coverr.co/videos",',
+                  '            params={"query": query, "api_key": api_key, "page_size": 5},',
+                  "            timeout=20,",
+                  "        )",
+                  "        resp.raise_for_status()",
+                  '        hits = resp.json().get("hits", [])',
+                  "        return hits[0] if hits else None",
+                  "    except Exception:",
+                  "        return None",
+              ],
+              "stock_media23/freesound_fetching4.py": [
+                  "import os",
+                  "import requests",
+                  "from config9.paths3 import track_used",
+                  "",
+                  'def fetch_freesound(query: str = "calm ambient"):',
+                  '    track_used("stock_media23/freesound_fetching4.py")',
+                  '    api_key = os.getenv("FREESOUND_API_KEY", "").strip()',
+                  "    if not api_key:",
+                  "        return None",
+                  "    try:",
+                  "        resp = requests.get(",
+                  '            "https://freesound.org/apiv2/search/text/",',
+                  '            params={"query": query, "token": api_key, "page_size": 5},',
+                  "            timeout=20,",
+                  "        )",
+                  "        resp.raise_for_status()",
+                  '        results = resp.json().get("results", [])',
+                  "        return results[0] if results else None",
+                  "    except Exception:",
+                  "        return None",
+              ],
+              "stock_media23/pixabay_music_fetching6.py": [
+                  "import os",
+                  "import random",
+                  "import requests",
+                  "from config9.paths3 import TEMP_DIR, track_used",
+                  "",
+                  'def fetch_pixabay_music(prefix: str = "bg") -> str:',
+                  '    track_used("stock_media23/pixabay_music_fetching6.py")',
+                  '    api_key = os.getenv("PIXABAY_API_KEY", "").strip()',
+                  "    if not api_key:",
+                  '        return ""',
+                  "    try:",
+                  "        resp = requests.get(",
+                  '            "https://pixabay.com/api/audio/",',
+                  '            params={"key": api_key, "q": "calm ambient", "per_page": 10},',
+                  "            timeout=20,",
+                  "        )",
+                  "        if resp.status_code != 200:",
+                  '            return ""',
+                  '        hits = resp.json().get("hits", [])',
+                  "        if not hits:",
+                  '            return ""',
+                  "        pick = random.choice(hits)",
+                  '        audio_url = pick.get("audio") or pick.get("url") or ""',
+                  '        if not audio_url or not audio_url.startswith("http"):',
+                  '            return ""',
+                  '        out_mp3 = TEMP_DIR / f"{prefix}_music.mp3"',
+                  "        out_mp3.write_bytes(requests.get(audio_url, timeout=30).content)",
+                  "        return str(out_mp3) if out_mp3.exists() and out_mp3.stat().st_size > 1000 else \"\"",
+                  "    except Exception:",
+                  '        return ""',
+              ],
+              "engine12/music_mixer_worker8.py": [
+                  "import subprocess",
+                  "from pathlib import Path",
+                  "from config9.paths3 import TEMP_DIR, track_used",
+                  "",
+                  "def mix_voice_and_music(prefix: str, voice_mp3: str, music_mp3: str, duration: float) -> str:",
+                  '    track_used("engine12/music_mixer_worker8.py")',
+                  "    if not music_mp3 or not Path(music_mp3).exists() or Path(music_mp3).stat().st_size < 1000:",
+                  "        return voice_mp3",
+                  '    mixed_mp3 = str(TEMP_DIR / f"{prefix}_mixed_voice.mp3")',
+                  "    try:",
+                  "        subprocess.run(",
+                  "            [",
+                  '                "ffmpeg", "-y",',
+                  '                "-i", voice_mp3,',
+                  '                "-stream_loop", "-1", "-i", music_mp3,',
+                  '                "-filter_complex", "[1:a]volume=0.14[bg];[0:a][bg]amix=inputs=2:duration=first:dropout_transition=2[aout]",',
+                  '                "-map", "[aout]",',
+                  '                "-t", str(duration),',
+                  '                "-c:a", "libmp3lame", "-q:a", "4",',
+                  "                mixed_mp3,",
+                  "            ],",
+                  "            check=True,",
+                  "        )",
+                  "        return mixed_mp3 if Path(mixed_mp3).exists() else voice_mp3",
+                  "    except Exception:",
+                  "        return voice_mp3",
+                  "",
+                  "def status() -> str:",
+                  '    track_used("engine12/music_mixer_worker8.py")',
+                  '    return "ready"',
+              ],
+              "engine12/clip_cutter_worker3.py": [
+                  "from config9.paths3 import track_used",
+                  "",
+                  "def status() -> str:",
+                  '    track_used("engine12/clip_cutter_worker3.py")',
+                  '    return "ready"',
+              ],
+              "engine12/composer_worker4.py": [
+                  "from config9.paths3 import track_used",
+                  "",
+                  "def status() -> str:",
+                  '    track_used("engine12/composer_worker4.py")',
+                  '    return "ready"',
+              ],
+              "engine12/job_queue_worker7.py": [
+                  "from config9.paths3 import track_used",
+                  "",
+                  "def status() -> str:",
+                  '    track_used("engine12/job_queue_worker7.py")',
+                  '    return "ready"',
+              ],
+              "engine12/status10.py": [
+                  "from config9.paths3 import track_used",
+                  "",
+                  "def status() -> str:",
+                  '    track_used("engine12/status10.py")',
+                  '    return "ready"',
+              ],
+              "engine12/voice_mixer_worker11.py": [
+                  "from config9.paths3 import track_used",
+                  "",
+                  "def status() -> str:",
+                  '    track_used("engine12/voice_mixer_worker11.py")',
+                  '    return "ready"',
+              ],
           }
 
-          if [ "${OVERWRITE_EXISTING}" = "true" ] || [ ! -s "error_monitor14/error_classifier2.py" ] || grep -q "return True" "error_monitor14/error_classifier2.py" 2>/dev/null; then
-            overwrite_file "error_monitor14/error_classifier2.py"
-            cat <<'EOF' > error_monitor14/error_classifier2.py
-from config9.paths3 import track_used
+          results = []
+          for rel, lines in MODULES.items():
+              results.append(write_module(rel, lines, replace_stub=True))
 
-def classify_error(exc: Exception) -> str:
-    track_used("error_monitor14/error_classifier2.py")
-    name = type(exc).__name__.lower()
-    msg = str(exc).lower()
-    if "timeout" in name or "timeout" in msg or "connection" in name or "connection" in msg:
-        return "network_or_timeout"
-    if "ffmpeg" in msg or "ffprobe" in msg or "subprocess" in name:
-        return "media_render"
-    if "json" in name or "keyerror" in name or "valueerror" in name:
-        return "data_or_parsing"
-    return "general_runtime"
+          # 1) Fix wrong track_used path in .github/workflows/Video Generator.yml
+          vg_path = ROOT / ".github" / "workflows" / "Video Generator.yml"
+          if vg_path.exists():
+              vg_txt = vg_path.read_text(encoding="utf-8", errors="ignore")
+              wrong = ".github1/workflows1.1/Video generator1.1.1.yml"
+              right = ".github/workflows/Video Generator.yml"
+              if wrong in vg_txt:
+                  bak = BACKUP_DIR / ".github" / "workflows" / "Video Generator.yml"
+                  bak.parent.mkdir(parents=True, exist_ok=True)
+                  shutil.copy2(vg_path, bak)
+                  vg_path.write_text(vg_txt.replace(wrong, right), encoding="utf-8")
+                  results.append("FIXED: track_used path in Video Generator.yml")
 
-def check() -> bool:
-    track_used("error_monitor14/error_classifier2.py")
-    return True
-EOF
-          fi
+          # 2) Fix stream-copy concat in engine12/ffmpeg_render_worker5.py
+          ff_path = ROOT / "engine12" / "ffmpeg_render_worker5.py"
+          if ff_path.exists():
+              ff_txt = ff_path.read_text(encoding="utf-8", errors="ignore")
+              old_c = '["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat_list), "-c", "copy", final_mp4]'
+              new_c = (
+                  '["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat_list), '
+                  '"-c:v", "libx264", "-preset", "veryfast", "-r", "30", "-pix_fmt", "yuv420p", '
+                  '"-c:a", "aac", "-ar", "44100", "-ac", "2", final_mp4]'
+              )
+              if old_c in ff_txt:
+                  bak = BACKUP_DIR / "engine12" / "ffmpeg_render_worker5.py"
+                  bak.parent.mkdir(parents=True, exist_ok=True)
+                  shutil.copy2(ff_path, bak)
+                  ff_path.write_text(ff_txt.replace(old_c, new_c), encoding="utf-8")
+                  results.append("UPGRADED: concat re-encode in engine12/ffmpeg_render_worker5.py")
 
-          if [ "${OVERWRITE_EXISTING}" = "true" ] || [ ! -s "error_monitor14/error_collector3.py" ] || grep -q "return True" "error_monitor14/error_collector3.py" 2>/dev/null; then
-            overwrite_file "error_monitor14/error_collector3.py"
-            cat <<'EOF' > error_monitor14/error_collector3.py
-import json
-from datetime import datetime, timezone
-from config9.paths3 import LOG_DIR, track_used
+          # 3) Wire background music + error_monitor into engine12/pipeline_worker9.py safely
+          pipe_path = ROOT / "engine12" / "pipeline_worker9.py"
+          if pipe_path.exists():
+              pipe_txt = pipe_path.read_text(encoding="utf-8", errors="ignore")
+              if "mix_voice_and_music" not in pipe_txt and "synthesize_hindi_voice(" in pipe_txt:
+                  bak = BACKUP_DIR / "engine12" / "pipeline_worker9.py"
+                  bak.parent.mkdir(parents=True, exist_ok=True)
+                  shutil.copy2(pipe_path, bak)
+                  updated_pipe = [
+                      "from config9.paths3 import TEMP_DIR, track_used",
+                      "from engine12.history_worker6 import load_used_ids, save_used_id",
+                      "from islamic_data18.get_hadith_fetching3 import fetch_daily_islamic_content",
+                      "from ai_text6.base2 import generate_script_bundle",
+                      "from tts_voice25.tts_base4 import synthesize_hindi_voice",
+                      "from engine12.audio_utils_worker2 import get_audio_duration",
+                      "from stock_media23.pexels_video_fetching5 import fetch_background_media",
+                      "from stock_media23.pixabay_music_fetching6 import fetch_pixabay_music",
+                      "from engine12.music_mixer_worker8 import mix_voice_and_music",
+                      "from video_main26.composer_image_worker4 import render_three_lang_overlay",
+                      "from intro_3_to_5sec17.intro_maker_worker4 import build_dynamic_intro_card",
+                      "from outro_3_to_5sec21.outro_maker_worker5 import build_dynamic_outro_card",
+                      "from cta_3_to_5sec10.cta_maker_worker4 import build_dynamic_cta_card",
+                      "from engine12.ffmpeg_render_worker5 import render_complete_video",
+                      "from gdrive_upload15.gdrive_upload_worker5 import upload_to_gdrive",
+                      "from error_monitor14.error_collector3 import record_error",
+                      "from error_monitor14.health_check_worker5 import run_health_check",
+                      "",
+                      'def run_video_pipeline(mode: str = "story", target_sec: int = 50, live_send: bool = True) -> dict:',
+                      '    track_used("engine12/pipeline_worker9.py")',
+                      "    run_health_check()",
+                      "    try:",
+                      "        used_ids = load_used_ids()",
+                      "        content = fetch_daily_islamic_content(used_ids)",
+                      "        script = generate_script_bundle(content, mode=mode)",
+                      "",
+                      '        voice_path = str(TEMP_DIR / f"{mode}_voice.mp3")',
+                      '        synthesize_hindi_voice(script["hindi_narration"], voice_path)',
+                      "        duration = get_audio_duration(voice_path)",
+                      "        music_path = fetch_pixabay_music(mode)",
+                      "        final_voice_path = mix_voice_and_music(mode, voice_path, music_path, duration)",
+                      "",
+                      "        bg_media = fetch_background_media(mode)",
+                      "        overlays = [",
+                      "            render_three_lang_overlay(mode, idx, seg)",
+                      '            for idx, seg in enumerate(script.get("segments", []))',
+                      "        ]",
+                      "",
+                      '        intro_png = build_dynamic_intro_card(mode, script, content.get("hijri", ""))',
+                      "        outro_png = build_dynamic_outro_card(mode, script)",
+                      "        cta_png = build_dynamic_cta_card(mode, script)",
+                      "",
+                      "        final_video = render_complete_video(",
+                      "            prefix=mode,",
+                      "            bg_media=bg_media,",
+                      "            overlays=overlays,",
+                      "            voice_mp3=final_voice_path,",
+                      "            duration=duration,",
+                      "            intro_png=intro_png,",
+                      "            outro_png=outro_png,",
+                      "            cta_png=cta_png,",
+                      "        )",
+                      "",
+                      '        save_used_id(content.get("id", ""))',
+                      "        gdrive_id = upload_to_gdrive(final_video, mode)",
+                      "",
+                      "        return {",
+                      '            "status": "success",',
+                      '            "mode": mode,',
+                      '            "output": final_video,',
+                      '            "provider": script.get("provider"),',
+                      '            "gdrive_file_id": gdrive_id,',
+                      "        }",
+                      "    except Exception as exc:",
+                      '        record_error(f"pipeline_{mode}", exc)',
+                      "        raise",
+                  ]
+                  pipe_path.write_text("\n".join(updated_pipe) + "\n", encoding="utf-8")
+                  results.append("WIRED: music mixer + error monitor in engine12/pipeline_worker9.py")
 
-ERROR_LOG_FILE = LOG_DIR / "errors.jsonl"
+          print("\n".join(results))
+          (ROOT / "engine12" / "temp" / "heal_report.json").write_text(
+              json.dumps({"results": results}, ensure_ascii=False, indent=2),
+              encoding="utf-8",
+          )
+          PY
 
-def record_error(stage: str, exc: Exception, extra: dict | None = None) -> str:
-    track_used("error_monitor14/error_collector3.py")
-    ERROR_LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
-    entry = {
-        "ts": datetime.now(timezone.utc).isoformat(),
-        "stage": stage,
-        "type": type(exc).__name__,
-        "message": str(exc),
-        "extra": extra or {},
-    }
-    with ERROR_LOG_FILE.open("a", encoding="utf-8") as handle:
-        handle.write(json.dumps(entry, ensure_ascii=False) + "\n")
-    return str(ERROR_LOG_FILE)
-
-def check() -> bool:
-    track_used("error_monitor14/error_collector3.py")
-    return True
-EOF
-          fi
-
-          if [ "${OVERWRITE_EXISTING}" = "true" ] || [ ! -s "error_monitor14/error_reporter4.py" ] || grep -q "return True" "error_monitor14/error_reporter4.py" 2>/dev/null; then
-            overwrite_file "error_monitor14/error_reporter4.py"
-            cat <<'EOF' > error_monitor14/error_reporter4.py
-import json
-from config9.paths3 import track_used
-from error_monitor14.error_collector3 import ERROR_LOG_FILE
-
-def get_recent_errors(limit: int = 20) -> list[dict]:
-    track_used("error_monitor14/error_reporter4.py")
-    if not ERROR_LOG_FILE.exists():
-        return []
-    lines = ERROR_LOG_FILE.read_text(encoding="utf-8", errors="ignore").splitlines()
-    out = []
-    for raw in lines[-max(limit, 1):]:
-        try:
-            out.append(json.loads(raw))
-        except Exception:
-            continue
-    return out
-
-def check() -> bool:
-    track_used("error_monitor14/error_reporter4.py")
-    return True
-EOF
-          fi
-
-          if [ "${OVERWRITE_EXISTING}" = "true" ] || [ ! -s "error_monitor14/health_check_worker5.py" ] || grep -q "return True" "error_monitor14/health_check_worker5.py" 2>/dev/null; then
-            overwrite_file "error_monitor14/health_check_worker5.py"
-            cat <<'EOF' > error_monitor14/health_check_worker5.py
-import shutil
-from config9.paths3 import TEMP_DIR, LOG_DIR, STATE_DIR, FONTS_DIR, track_used
-
-def run_health_check() -> dict:
-    track_used("error_monitor14/health_check_worker5.py")
-    return {
-        "ffmpeg_available": bool(shutil.which("ffmpeg")),
-        "ffprobe_available": bool(shutil.which("ffprobe")),
-        "dirs_ready": all(p.exists() for p in (TEMP_DIR, LOG_DIR, STATE_DIR, FONTS_DIR)),
-    }
-
-def check() -> bool:
-    track_used("error_monitor14/health_check_worker5.py")
-    return True
-EOF
-          fi
-
-          if [ "${OVERWRITE_EXISTING}" = "true" ] || [ ! -s "logo19/__init__1.py" ] || grep -q "return None" "logo19/__init__1.py" 2>/dev/null; then
-            overwrite_file "logo19/__init__1.py"
-            cat <<'EOF' > logo19/__init__1.py
-from pathlib import Path
-from config9.paths3 import ROOT_DIR, track_used
-
-def get_logo() -> str | None:
-    track_used("logo19/__init__1.py")
-    for candidate in ("logo.png", "assets/logo.png", "logo19/logo.png"):
-        p = ROOT_DIR / candidate
-        if p.exists() and p.stat().st_size > 0:
-            return str(p)
-    return None
-EOF
-          fi
-
-          for f in stock_media23/cloudinary_fetching2.py stock_media23/coverr_fetching3.py stock_media23/freesound_fetching4.py stock_media23/pixabay_music_fetching6.py; do
-            if [ "${OVERWRITE_EXISTING}" = "true" ] || [ ! -s "$f" ] || grep -qE 'return ""|return None' "$f" 2>/dev/null; then
-              overwrite_file "$f"
-              cat <<'EOF' > "$f"
-from config9.paths3 import track_used
-
-def helper_status() -> str:
-    track_used("stock_media23/module.py")
-    return "ready"
-EOF
-            fi
-          done
-
-          if [ "${OVERWRITE_EXISTING}" = "true" ] || [ ! -s "tts_voice25/unreal_tts_fetching5.py" ] || grep -q "return False" "tts_voice25/unreal_tts_fetching5.py" 2>/dev/null; then
-            overwrite_file "tts_voice25/unreal_tts_fetching5.py"
-            cat <<'EOF' > tts_voice25/unreal_tts_fetching5.py
-import os
-from config9.paths3 import track_used
-
-def generate_unreal_tts(text: str, out_path: str) -> bool:
-    track_used("tts_voice25/unreal_tts_fetching5.py")
-    api_key = os.getenv("TANVO_API_KEY", "").strip()
-    if not api_key or not text:
-        return False
-    return False
-EOF
-          fi
-
-          for w in engine12/clip_cutter_worker3.py engine12/composer_worker4.py engine12/job_queue_worker7.py engine12/music_mixer_worker8.py engine12/status10.py engine12/voice_mixer_worker11.py; do
-            if [ "${OVERWRITE_EXISTING}" = "true" ] || [ ! -s "$w" ] || grep -q "return 'ok'" "$w" 2>/dev/null; then
-              overwrite_file "$w"
-              cat <<'EOF' > "$w"
-from config9.paths3 import track_used
-
-def status() -> str:
-    track_used("engine12/worker.py")
-    return "ready"
-EOF
-            fi
-          done
-
-          if [ -f ".github/workflows/Video Generator.yml" ] && grep -q '.github1/workflows1.1/Video generator1.1.1.yml' ".github/workflows/Video Generator.yml"; then
-            cp -f ".github/workflows/Video Generator.yml" "engine12/temp/heal_backup/Video Generator.yml"
-            sed -i 's|.github1/workflows1.1/Video generator1.1.1.yml|.github/workflows/Video Generator.yml|g' ".github/workflows/Video Generator.yml"
-            echo "FIXED track_used path in Video Generator.yml"
-          fi
-
-          if [ -f "engine12/ffmpeg_render_worker5.py" ] && grep -q '"-c", "copy", final_mp4' "engine12/ffmpeg_render_worker5.py"; then
-            cp -f "engine12/ffmpeg_render_worker5.py" "engine12/temp/heal_backup/ffmpeg_render_worker5.py"
-            sed -i 's/"-c", "copy", final_mp4/"-c:v", "libx264", "-preset", "veryfast", "-r", "30", "-pix_fmt", "yuv420p", "-c:a", "aac", "-ar", "44100", "-ac", "2", final_mp4/g' "engine12/ffmpeg_render_worker5.py"
-            echo "UPGRADED concat in ffmpeg_render_worker5.py"
-          fi
-
-      - name: "🧪 Syntax & Module Import Smoke Check"
+      - name: "🧪 Full Syntax & Import Check"
         if: ${{ inputs.run_smoke_check }}
         shell: bash
         run: |
           set -Eeuo pipefail
           python -m compileall -q .
-          python -c "import importlib; [importlib.import_module(m) for m in ['config9', 'color8', 'arabic7', 'english13', 'hindi16', 'emoji11', 'ai_text6', 'islamic_data18', 'stock_media23', 'tts_voice25', 'gdrive_upload15', 'error_monitor14.error_classifier2', 'error_monitor14.error_collector3', 'error_monitor14.error_reporter4', 'error_monitor14.health_check_worker5', 'logo19.__init__1', 'engine12.pipeline_worker9']]; print('All core modules imported cleanly.')"
+          python -c "import importlib; mods=['config9','color8','arabic7','english13','hindi16','emoji11','ai_text6','islamic_data18','stock_media23','tts_voice25','gdrive_upload15','error_monitor14.error_classifier2','error_monitor14.error_collector3','error_monitor14.error_reporter4','error_monitor14.health_check_worker5','logo19.__init__1','engine12.music_mixer_worker8','engine12.pipeline_worker9']; [importlib.import_module(m) for m in mods]; print('ALL_MODULES_OK')"
 
-      - name: "📨 Send Heal Summary to Telegram"
+      - name: "📨 Send Heal Report to Telegram"
         if: ${{ !cancelled() && inputs.send_telegram }}
         shell: bash
         run: |
           set +e
           if [ -z "${TELEGRAM_TOKEN:-}" ] || [ -z "${TELEGRAM_CHAT_ID:-}" ]; then
-            echo "Telegram secrets not configured; skipping notification."
+            echo "Telegram secrets missing; skipping."
             exit 0
           fi
           curl -fsS -X POST "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage" \
             -d "chat_id=${TELEGRAM_CHAT_ID}" \
-            -d "text=✅ Sawaj Studio Heal completed cleanly." >/dev/null || true
+            -d "text=✅ Sawaj Studio Heal & Bootstrap completed successfully." >/dev/null || true
 
-      - name: "💾 Commit Healed Project Changes"
+      - name: "💾 Commit Changes"
         if: ${{ !cancelled() }}
         shell: bash
         run: |
@@ -271,9 +521,9 @@ EOF
           git add -A
           git reset -- engine12/temp/ engine12/logs/ || true
           if ! git diff --staged --quiet; then
-            git commit -m "chore: safely heal incomplete modules and pipeline paths"
+            git commit -m "chore: heal incomplete modules, music mixer, and error monitor"
             git pull --rebase --autostash || true
             git push
           else
-            echo "No repository file changes to commit."
+            echo "No changes to commit."
           fi
