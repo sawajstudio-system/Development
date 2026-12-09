@@ -1,1 +1,2 @@
-# package init
+MODE = 'short'
+TARGET_SECONDS = 90

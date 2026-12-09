@@ -1,1 +1,2 @@
-# package init
+MODE = 'long'
+TARGET_SECONDS = 240

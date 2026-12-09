@@ -1,1 +1,1 @@
-# package init
+from long_3_to_10min20.runner_worker3 import run
