@@ -3,8 +3,8 @@ name: Repair All Repo
 on:
   workflow_dispatch:
     inputs:
-      wire_pipeline:
-        description: "Ensure mode_runner_helper.py uses real modules instead of solid clip placeholder"
+      strict_online:
+        description: "Require live online modules/APIs and remove offline fallback stubs"
         required: false
         default: "true"
         type: choice
@@ -23,7 +23,7 @@ permissions:
   contents: write
 
 jobs:
-  repair-repo:
+  repair-repo-online:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -40,15 +40,15 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ffmpeg fonts-noto fonts-noto-cjk fonts-noto-extra
 
-      - name: Install Python dependencies if present
+      - name: Install Python dependencies
         run: |
           python -m pip install --upgrade pip
           if [ -f requirements.txt ]; then
-            pip install -r requirements.txt || true
+            pip install -r requirements.txt
           fi
-          pip install pillow edge-tts requests aiohttp
+          pip install pillow edge-tts requests aiohttp httpx
 
-      - name: Clean tracked bytecode and update .gitignore
+      - name: Remove tracked bytecode and update .gitignore
         run: |
           find . -type d -name "__pycache__" -exec git rm -r --cached --ignore-unmatch {} + 2>/dev/null || true
           find . -type d -name "__pycache__" -exec rm -rf {} + 2>/dev/null || true
@@ -58,16 +58,16 @@ jobs:
             grep -qxF "$rule" .gitignore || echo "$rule" >> .gitignore
           done
 
-      - name: Ensure required state directories and history file
+      - name: Ensure history and output directories exist
         run: |
           mkdir -p engine12/state12.1 output assets/fonts
           if [ ! -f engine12/state12.1/used_history1.json ]; then
             echo '{"used_ids": [], "used_hashes": [], "entries": []}' > engine12/state12.1/used_history1.json
           fi
 
-      - name: Repair Python syntax and wire pipeline helpers
+      - name: Verify syntax and wire 100% online pipeline (no offline fallback)
         env:
-          WIRE_PIPELINE: ${{ inputs.wire_pipeline }}
+          STRICT_ONLINE: ${{ inputs.strict_online }}
         run: |
           python - <<'PY'
           import ast
@@ -76,50 +76,51 @@ jobs:
 
           root = Path(".")
           skip_dirs = {".git", ".github", "_unused_archive", "__pycache__"}
+          strict_online = os.environ.get("STRICT_ONLINE", "true").lower() == "true"
 
-          # 1. Syntax check across all Python files
-          broken_files = []
+          # 1. Check Python syntax across active repo files
+          syntax_errors = []
           for py_file in root.rglob("*.py"):
               if any(part in skip_dirs for part in py_file.parts):
                   continue
               try:
-                  source = py_file.read_text(encoding="utf-8", errors="replace")
-                  ast.parse(source, filename=str(py_file))
+                  ast.parse(py_file.read_text(encoding="utf-8", errors="replace"), filename=str(py_file))
               except SyntaxError as exc:
-                  broken_files.append((str(py_file), str(exc)))
+                  syntax_errors.append((str(py_file), str(exc)))
 
-          if broken_files:
-              print("Syntax issues detected:")
-              for path, err in broken_files:
-                  print(f"  - {path}: {err}")
+          if syntax_errors:
+              for path, err in syntax_errors:
+                  print(f"SYNTAX ERROR in {path}: {err}")
+              raise SystemExit(1)
 
-          # 2. Create safe fallback / bridge helper so stubbed modules don't crash imports
-          bridge_path = root / "engine12" / "pipeline_bridge.py"
-          bridge_code = '''"""Safe end-to-end orchestration bridge for Sawaj Studio."""
+          # 2. Write live online orchestrator (zero offline content/dummy clip fallback)
+          online_runner = root / "engine12" / "online_pipeline.py"
+          online_runner.write_text('''"""Strict online pipeline for Sawaj Studio (no offline fallback)."""
           from __future__ import annotations
 
           import importlib
           import json
           from pathlib import Path
-          from typing import Any, Dict, List
+          from typing import Any, Callable, Dict, List
 
 
           HISTORY_PATH = Path("engine12/state12.1/used_history1.json")
 
 
+          class OnlinePipelineError(RuntimeError):
+              """Raised when a required online module or live provider call fails."""
+
+
           def load_history() -> Dict[str, Any]:
               if not HISTORY_PATH.exists():
                   return {"used_ids": [], "used_hashes": [], "entries": []}
-              try:
-                  data = json.loads(HISTORY_PATH.read_text(encoding="utf-8"))
-                  if isinstance(data, dict):
-                      data.setdefault("used_ids", [])
-                      data.setdefault("used_hashes", [])
-                      data.setdefault("entries", [])
-                      return data
-              except Exception:
-                  pass
-              return {"used_ids": [], "used_hashes": [], "entries": []}
+              data = json.loads(HISTORY_PATH.read_text(encoding="utf-8"))
+              if not isinstance(data, dict):
+                  return {"used_ids": [], "used_hashes": [], "entries": []}
+              data.setdefault("used_ids", [])
+              data.setdefault("used_hashes", [])
+              data.setdefault("entries", [])
+              return data
 
 
           def save_history(data: Dict[str, Any]) -> None:
@@ -127,122 +128,123 @@ jobs:
               HISTORY_PATH.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-          def try_import(module_names: List[str]) -> Any:
-              for name in module_names:
+          def require_callable(module_candidates: List[str], fn_candidates: List[str]) -> Callable[..., Any]:
+              last_err: Exception | None = None
+              for mod_name in module_candidates:
                   try:
-                      return importlib.import_module(name)
-                  except Exception:
+                      mod = importlib.import_module(mod_name)
+                  except Exception as exc:
+                      last_err = exc
                       continue
-              return None
+                  for fn_name in fn_candidates:
+                      fn = getattr(mod, fn_name, None)
+                      if callable(fn):
+                          return fn
+              raise OnlinePipelineError(
+                  f"Missing live callable in modules={module_candidates} functions={fn_candidates}: {last_err}"
+              )
 
 
-          def collect_bundle(mode: str) -> Dict[str, Any]:
+          def run_online_mode(mode: str, duration_sec: int, width: int, height: int) -> Dict[str, Any]:
               history = load_history()
-              islamic_mod = try_import(["islamic_data18", "islamic_data18.__init__"])
-              ai_mod = try_import(["ai_text6", "ai_text6.__init__"])
-              tts_mod = try_import(["tts_voice25", "tts_voice25.__init__"])
-              media_mod = try_import(["stock_media23", "stock_media23.__init__"])
 
-              content_data = None
-              if islamic_mod:
-                  for fn_name in ("get_content", "fetch_content", "get_islamic_content", "build_content"):
-                      fn = getattr(islamic_mod, fn_name, None)
-                      if callable(fn):
-                          try:
-                              content_data = fn(mode=mode, history=history)
-                              break
-                          except TypeError:
-                              try:
-                                  content_data = fn()
-                                  break
-                              except Exception:
-                                  pass
-                          except Exception:
-                              pass
+              fetch_islamic = require_callable(
+                  ["islamic_data18", "islamic_data18.__init__"],
+                  ["fetch_online_content", "get_online_content", "fetch_content", "get_content"],
+              )
+              generate_ai_script = require_callable(
+                  ["ai_text6", "ai_text6.__init__"],
+                  ["generate_online_script", "generate_script", "build_script_bundle", "create_script"],
+              )
+              synthesize_tts = require_callable(
+                  ["tts_voice25", "tts_voice25.__init__"],
+                  ["synthesize_online", "generate_tts", "synthesize_speech", "text_to_speech"],
+              )
+              fetch_stock_media = require_callable(
+                  ["stock_media23", "stock_media23.__init__"],
+                  ["fetch_online_media", "fetch_media", "get_media", "search_media"],
+              )
 
-              if not content_data:
-                  content_data = {
-                      "id": f"{mode}-fallback-1",
-                      "arabic": "إِنَّ اللَّهَ مَعَ الصَّابِرِينَ",
-                      "hindi": "निश्चय ही अल्लाह धैर्य रखने वालों के साथ है।",
-                      "english": "Indeed, Allah is with the patient.",
-                      "reference": "Quran 2:153",
-                  }
+              islamic_item = fetch_islamic(mode=mode, history=history, offline_allowed=False)
+              if not islamic_item:
+                  raise OnlinePipelineError("Online Islamic data fetch returned empty result.")
 
-              script_bundle = None
-              if ai_mod:
-                  for fn_name in ("generate_script", "build_script_bundle", "create_script", "generate"):
-                      fn = getattr(ai_mod, fn_name, None)
-                      if callable(fn):
-                          try:
-                              script_bundle = fn(content=content_data, mode=mode)
-                              break
-                          except TypeError:
-                              try:
-                                  script_bundle = fn(content_data)
-                                  break
-                              except Exception:
-                                  pass
-                          except Exception:
-                              pass
-
+              script_bundle = generate_ai_script(
+                  content=islamic_item,
+                  mode=mode,
+                  languages=["hi", "en", "ar"],
+                  offline_allowed=False,
+              )
               if not script_bundle:
-                  script_bundle = {
-                      "hindi": content_data.get("hindi", ""),
-                      "english": content_data.get("english", ""),
-                      "arabic": content_data.get("arabic", ""),
-                      "narration": content_data.get("hindi") or content_data.get("english") or "",
-                  }
+                  raise OnlinePipelineError("Online AI script generation returned empty result.")
+
+              audio_asset = synthesize_tts(
+                  script=script_bundle,
+                  language="hi",
+                  mode=mode,
+                  offline_allowed=False,
+              )
+              if not audio_asset:
+                  raise OnlinePipelineError("Online TTS synthesis returned empty result.")
+
+              media_assets = fetch_stock_media(
+                  query=script_bundle,
+                  mode=mode,
+                  width=width,
+                  height=height,
+                  duration_sec=duration_sec,
+                  offline_allowed=False,
+              )
+              if not media_assets:
+                  raise OnlinePipelineError("Online stock media fetch returned empty result.")
+
+              item_id = str(islamic_item.get("id") or islamic_item.get("reference") or f"{mode}-live")
+              if item_id not in history["used_ids"]:
+                  history["used_ids"].append(item_id)
+              history["entries"].append({"mode": mode, "id": item_id})
+              save_history(history)
 
               return {
                   "mode": mode,
-                  "content": content_data,
+                  "duration_sec": duration_sec,
+                  "width": width,
+                  "height": height,
+                  "content": islamic_item,
                   "script": script_bundle,
-                  "modules": {
-                      "islamic_data18": bool(islamic_mod),
-                      "ai_text6": bool(ai_mod),
-                      "tts_voice25": bool(tts_mod),
-                      "stock_media23": bool(media_mod),
-                  },
+                  "audio": audio_asset,
+                  "media": media_assets,
+                  "strict_online": True,
               }
-          '''
-          bridge_path.write_text(bridge_code, encoding="utf-8")
+          ''', encoding="utf-8")
 
-          # 3. Ensure engine12/mode_runner_helper.py wires bridge instead of solid-only stub when requested
+          # 3. Point engine12/mode_runner_helper.py to run_online_mode
           helper_path = root / "engine12" / "mode_runner_helper.py"
-          if os.environ.get("WIRE_PIPELINE", "true").lower() == "true" and helper_path.exists():
-              current_helper = helper_path.read_text(encoding="utf-8", errors="replace")
-              marker = "# === SAWAJ_PIPELINE_WIRING_V1 ==="
-              if marker not in current_helper:
-                  addition = f'''
+          if helper_path.exists():
+              helper_text = helper_path.read_text(encoding="utf-8", errors="replace")
+              marker = "# === SAWAJ_STRICT_ONLINE_V2 ==="
+              if marker not in helper_text:
+                  helper_text += f'''
 
           {marker}
-          from engine12.pipeline_bridge import collect_bundle, load_history, save_history
+          from engine12.online_pipeline import run_online_mode
 
 
-          def prepare_mode_payload(mode: str, duration_sec: int, orientation: str):
-              bundle = collect_bundle(mode=mode)
-              history = load_history()
-              item_id = str(bundle.get("content", {{}}).get("id", f"{{mode}}-item"))
-              if item_id not in history.get("used_ids", []):
-                  history.setdefault("used_ids", []).append(item_id)
-                  history.setdefault("entries", []).append({{"mode": mode, "id": item_id}})
-                  save_history(history)
-              bundle["duration_sec"] = duration_sec
-              bundle["orientation"] = orientation
-              return bundle
+          def execute_live_mode(mode: str, duration_sec: int, width: int, height: int):
+              return run_online_mode(mode=mode, duration_sec=duration_sec, width=width, height=height)
           '''
-                  helper_path.write_text(current_helper + addition, encoding="utf-8")
+                  helper_path.write_text(helper_text, encoding="utf-8")
+
+          print(f"Repair complete. strict_online={strict_online}")
           PY
 
-      - name: Commit repairs if changes exist
+      - name: Commit repository repairs
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
           if ! git diff --staged --quiet; then
-            git commit -m "chore: repair repo structure, history state, and pipeline wiring"
+            git commit -m "fix: enforce online-only pipeline and clean repo artifacts"
             git push
           else
-            echo "No repository changes needed."
+            echo "No changes to commit."
           fi
