@@ -1,0 +1,1142 @@
+name: "0️⃣ Scaffold New Folder Structure (1 File = 1 Thing)"
+
+on:
+  workflow_dispatch:
+    inputs:
+      overwrite_existing:
+        description: "Agar file pehle se hai to overwrite karein?"
+        type: boolean
+        required: false
+        default: false
+      commit_message:
+        description: "Git commit message"
+        type: string
+        required: false
+        default: "feat: scaffold numbered folder structure (1 file = 1 thing)"
+
+permissions:
+  contents: write
+
+jobs:
+  scaffold_repo:
+    name: "🏗️ Create All Folders & Starter Files"
+    runs-on: ubuntu-latest
+    steps:
+      - name: "📥 Checkout Repository"
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: "🐍 Setup Python 3.11"
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: "📁 Generate Numbered Structure & Single-Responsibility Files"
+        shell: bash
+        env:
+          OVERWRITE_EXISTING: ${{ inputs.overwrite_existing }}
+        run: |
+          set -Eeuo pipefail
+          python - <<'PY'
+          import os
+          from pathlib import Path
+
+          overwrite = os.getenv("OVERWRITE_EXISTING", "false").strip().lower() == "true"
+          root = Path(".")
+
+          files = {
+              # 01_shared_core (Ek cheez sabke liye: secrets, paths, tracker, callback, settings)
+              "01_shared_core/01_env_secret_loader.py": '''import os
+
+
+          def get_secret(name: str, default: str = "") -> str:
+              return (os.getenv(name) or default).strip()
+          ''',
+              "01_shared_core/02_paths.py": '''from pathlib import Path
+
+          ROOT_DIR = Path(__file__).resolve().parent.parent
+          ENGINE_DIR = ROOT_DIR / "09_render_engine"
+          TEMP_DIR = ENGINE_DIR / "temp"
+          LOGS_DIR = ENGINE_DIR / "logs"
+          STATE_DIR = ENGINE_DIR / "state"
+          ASSETS_DIR = ROOT_DIR / "02_shared_media_assets"
+          FONTS_DIR = ASSETS_DIR / "fonts"
+          EMOJIS_DIR = ASSETS_DIR / "emojis"
+          LOGOS_DIR = ASSETS_DIR / "logos"
+          USED_LOG = LOGS_DIR / "used_files.log"
+          HISTORY_FILE = STATE_DIR / "used_history.json"
+          ''',
+              "01_shared_core/03_runtime_dirs.py": '''from config_paths_ref import TEMP_DIR, LOGS_DIR, STATE_DIR, FONTS_DIR, EMOJIS_DIR, LOGOS_DIR
+
+
+          def ensure_runtime_dirs() -> None:
+              for folder in (TEMP_DIR, LOGS_DIR, STATE_DIR, FONTS_DIR, EMOJIS_DIR, LOGOS_DIR):
+                  folder.mkdir(parents=True, exist_ok=True)
+          '''.replace("config_paths_ref", "01_shared_core.02_paths"),
+              "01_shared_core/04_usage_tracker.py": '''from pathlib import Path
+
+
+          def track_used(rel_path: str, log_file: Path = Path("09_render_engine/logs/used_files.log")) -> None:
+              try:
+                  log_file.parent.mkdir(parents=True, exist_ok=True)
+                  existing = set()
+                  if log_file.exists():
+                      existing = {
+                          line.strip()
+                          for line in log_file.read_text(encoding="utf-8").splitlines()
+                          if line.strip()
+                      }
+                  normalized = rel_path.replace("\\\\", "/").lstrip("./")
+                  if normalized and normalized not in existing:
+                      with log_file.open("a", encoding="utf-8") as handle:
+                          handle.write(normalized + "\\n")
+              except Exception:
+                  pass
+          ''',
+              "01_shared_core/05_callback_runner.py": '''import time
+          from typing import Any, Callable
+
+
+          def run_callback_chain(callbacks: list[Callable[[], Any]], retries_per_item: int = 1, delay_sec: float = 0.4, default: Any = None) -> Any:
+              for fn in callbacks:
+                  for _ in range(retries_per_item + 1):
+                      try:
+                          result = fn()
+                          if result is not None and result != "" and result != []:
+                              return result
+                      except Exception:
+                          time.sleep(delay_sec)
+              return default
+          ''',
+              "01_shared_core/06_settings.py": '''APP_NAME = "Sawaj Studio"
+          TIMEZONE = "Asia/Kolkata"
+
+          MODE_SPECS = {
+              "story": {"width": 1080, "height": 1920, "fps": 24, "crf": 22, "min_sec": 50.0, "max_sec": 55.0, "segments": 3},
+              "short": {"width": 1080, "height": 1920, "fps": 24, "crf": 22, "min_sec": 60.0, "max_sec": 120.0, "segments": 5},
+              "long": {"width": 1920, "height": 1080, "fps": 24, "crf": 22, "min_sec": 180.0, "max_sec": 600.0, "segments": 8},
+          }
+          ''',
+              "01_shared_core/07_mode_config.py": '''from shared_settings_ref import MODE_SPECS
+
+
+          def get_mode_config(mode: str) -> dict:
+              return MODE_SPECS.get(mode, MODE_SPECS["story"])
+          '''.replace("shared_settings_ref", "01_shared_core.06_settings"),
+              "01_shared_core/08_job_queue.py": '''class JobQueue:
+              def __init__(self) -> None:
+                  self._items: list[dict] = []
+
+              def push(self, item: dict) -> None:
+                  self._items.append(item)
+
+              def pop(self) -> dict | None:
+                  return self._items.pop(0) if self._items else None
+          ''',
+              "01_shared_core/09_status_tracker.py": '''def record_step_status(state: dict, step: str, ok: bool, detail: str = "") -> dict:
+              state[step] = {"ok": ok, "detail": detail}
+              return state
+          ''',
+
+              # 02_shared_media_assets (Shared assets: fonts, emojis, palettes, gradients, LUT, logo)
+              "02_shared_media_assets/01_font_downloader.py": '''import urllib.request
+          from pathlib import Path
+
+
+          def download_font_file(url: str, dest: Path) -> str | None:
+              dest.parent.mkdir(parents=True, exist_ok=True)
+              if dest.exists() and dest.stat().st_size > 1000:
+                  return str(dest)
+              try:
+                  urllib.request.urlretrieve(url, dest)
+                  return str(dest) if dest.exists() and dest.stat().st_size > 1000 else None
+              except Exception:
+                  return None
+          ''',
+              "02_shared_media_assets/02_font_catalog.py": '''FONT_URLS = {
+              "NotoNaskhArabic-Bold.ttf": "https://github.com/google/fonts/raw/main/ofl/notonaskharabic/NotoNaskhArabic%5Bwght%5D.ttf",
+              "NotoSansDevanagari-Bold.ttf": "https://github.com/google/fonts/raw/main/ofl/notosansdevanagari/NotoSansDevanagari%5Bwdth%2Cwght%5D.ttf",
+              "Inter-Bold.ttf": "https://github.com/google/fonts/raw/main/ofl/inter/Inter%5Bopsz%2Cwght%5D.ttf",
+              "Montserrat-Bold.ttf": "https://github.com/google/fonts/raw/main/ofl/montserrat/Montserrat%5Bwght%5D.ttf",
+          }
+          ''',
+              "02_shared_media_assets/03_emoji_loader.py": '''from pathlib import Path
+
+
+          def resolve_emoji_path(emoji_name: str, emojis_dir: Path = Path("02_shared_media_assets/emojis")) -> str | None:
+              target = emojis_dir / f"{emoji_name}.png"
+              return str(target) if target.exists() else None
+          ''',
+              "02_shared_media_assets/04_color_palettes.py": '''SHARED_PALETTE = {
+              "bg": "#101820",
+              "card": "#1E293B",
+              "gold": "#FFD700",
+              "white": "#FFFFFF",
+              "accent": "#4CC9F0",
+          }
+          ''',
+              "02_shared_media_assets/05_gradient_presets.py": '''SHARED_GRADIENT = ("0x101820", "0x1d3557")
+          ''',
+              "02_shared_media_assets/06_lut_presets.py": '''CINEMATIC_LUT_CUBE = """TITLE "Sawaj Studio Cinematic Look"
+          LUT_3D_SIZE 2
+          0.0 0.0 0.0
+          1.0 0.0 0.0
+          0.0 1.0 0.0
+          1.0 1.0 0.0
+          0.0 0.0 1.0
+          1.0 0.0 1.0
+          0.0 1.0 1.0
+          1.0 1.0 1.0
+          """
+          ''',
+              "02_shared_media_assets/07_logo_provider.py": '''from pathlib import Path
+
+
+          def get_logo_path(logos_dir: Path = Path("02_shared_media_assets/logos")) -> str | None:
+              for candidate in ("logo.png", "sawaj_logo.png"):
+                  p = logos_dir / candidate
+                  if p.exists():
+                      return str(p)
+              return None
+          ''',
+
+              # 03_islamic_data (1 file = 1 source + callback chain + unique filter)
+              "03_islamic_data/01_fawaz_hadith.py": '''import random
+          import requests
+
+
+          def fetch_fawaz_hadith() -> dict | None:
+              num = random.randint(1, 42)
+              url = f"https://cdn.jsdelivr.net/gh/fawazahmed0/hadith-api@1/editions/eng-nawawi/{num}.json"
+              resp = requests.get(url, timeout=15)
+              resp.raise_for_status()
+              data = resp.json()
+              text = data["hadiths"][0]["text"].strip()
+              return {"id": f"nawawi_{num}", "reference": f"40 Hadith Nawawi #{num}", "arabic": "", "english": text}
+          ''',
+              "03_islamic_data/02_quran_qf_fetcher.py": '''import os
+
+
+          def fetch_qf_verse() -> dict | None:
+              client_id = (os.getenv("QF_CLIENT_ID") or "").strip()
+              client_secret = (os.getenv("QF_CLIENT_SECRET") or "").strip()
+              env = (os.getenv("QF_ENV") or "").strip()
+              if not (client_id and client_secret and env):
+                  return None
+              return None
+          ''',
+              "03_islamic_data/03_quran_cloud_fetcher.py": '''import random
+          import requests
+
+
+          def fetch_quran_cloud_ayah() -> dict | None:
+              ayah_num = random.randint(1, 6236)
+              url = f"https://api.alquran.cloud/v1/ayah/{ayah_num}/editions/quran-uthmani,en.sahih"
+              resp = requests.get(url, timeout=15)
+              resp.raise_for_status()
+              items = resp.json()["data"]
+              return {
+                  "id": f"quran_{ayah_num}",
+                  "reference": f"Surah {items[0]['surah']['englishName']} ({items[0]['surah']['number']}:{items[0]['numberInSurah']})",
+                  "arabic": items[0]["text"],
+                  "english": items[1]["text"],
+              }
+          ''',
+              "03_islamic_data/04_ummah_fetcher.py": '''import os
+
+
+          def fetch_ummah_content() -> dict | None:
+              api_key = (os.getenv("UMMAH_API_KEY") or "").strip()
+              if not api_key:
+                  return None
+              return None
+          ''',
+              "03_islamic_data/05_hijri_date.py": '''import datetime
+          import requests
+
+
+          def get_hijri_date() -> str:
+              today_str = datetime.date.today().strftime("%d-%m-%Y")
+              try:
+                  data = requests.get(f"https://api.aladhan.com/v1/gToH/{today_str}", timeout=10).json()
+                  hijri = data["data"]["hijri"]
+                  return f"{hijri['day']} {hijri['month']['en']} {hijri['year']} AH"
+              except Exception:
+                  return "Islamic Calendar"
+          ''',
+              "03_islamic_data/06_content_callback.py": '''from cb_ref import run_callback_chain
+          from fawaz_ref import fetch_fawaz_hadith
+          from qf_ref import fetch_qf_verse
+          from qcloud_ref import fetch_quran_cloud_ayah
+          from ummah_ref import fetch_ummah_content
+
+
+          def fetch_next_content() -> dict:
+              fallback = {
+                  "id": "fallback_1",
+                  "reference": "Sahih al-Bukhari",
+                  "arabic": "إِنَّمَا الأَعْمَالُ بِالنِّيَّاتِ",
+                  "english": "The reward of deeds depends upon the intentions.",
+              }
+              return run_callback_chain(
+                  [fetch_fawaz_hadith, fetch_quran_cloud_ayah, fetch_qf_verse, fetch_ummah_content],
+                  default=fallback,
+              )
+          '''.replace("cb_ref", "01_shared_core.05_callback_runner").replace("fawaz_ref", "03_islamic_data.01_fawaz_hadith").replace("qf_ref", "03_islamic_data.02_quran_qf_fetcher").replace("qcloud_ref", "03_islamic_data.03_quran_cloud_fetcher").replace("ummah_ref", "03_islamic_data.04_ummah_fetcher"),
+              "03_islamic_data/07_unique_filter.py": '''def is_unique_item(item_id: str, used_ids: set[str]) -> bool:
+              return bool(item_id) and item_id not in used_ids
+          ''',
+
+              # 04_ai_script (1 file = 1 provider + shared prompt/json/callback/translator)
+              "04_ai_script/01_prompt_formatter.py": '''def build_script_prompt(source_text: str, segments: int = 3) -> str:
+              return (
+                  f"Create a concise Islamic video script with {segments} short segments in Hindi and English "
+                  f"based on: {source_text}"
+              )
+          ''',
+              "04_ai_script/02_json_extractor.py": '''import json
+          import re
+
+
+          def extract_json_object(raw_text: str) -> dict:
+              if not raw_text:
+                  return {}
+              match = re.search(r"\\{[\\s\\S]*\\}", raw_text)
+              if not match:
+                  return {}
+              try:
+                  parsed = json.loads(match.group(0))
+                  return parsed if isinstance(parsed, dict) else {}
+              except Exception:
+                  return {}
+          ''',
+              "04_ai_script/03_gemini_provider.py": '''import os
+          import requests
+
+
+          def generate_with_gemini(prompt: str) -> str | None:
+              key = (os.getenv("GEMINI_API_KEY") or "").strip()
+              if not key:
+                  return None
+              url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={key}"
+              resp = requests.post(url, json={"contents": [{"parts": [{"text": prompt}]}]}, timeout=30)
+              resp.raise_for_status()
+              return resp.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
+          ''',
+              "04_ai_script/04_groq_provider.py": '''import os
+          import requests
+
+
+          def generate_with_groq(prompt: str) -> str | None:
+              key = (os.getenv("GROQ_API_KEY") or "").strip()
+              if not key:
+                  return None
+              resp = requests.post(
+                  "https://api.groq.com/openai/v1/chat/completions",
+                  headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+                  json={"model": "llama-3.3-70b-versatile", "messages": [{"role": "user", "content": prompt}]},
+                  timeout=30,
+              )
+              resp.raise_for_status()
+              return resp.json()["choices"][0]["message"]["content"].strip()
+          ''',
+              "04_ai_script/05_openrouter_provider.py": '''import os
+          import requests
+
+
+          def generate_with_openrouter(prompt: str) -> str | None:
+              key = (os.getenv("OPENROUTER_API_KEY") or "").strip()
+              if not key:
+                  return None
+              resp = requests.post(
+                  "https://openrouter.ai/api/v1/chat/completions",
+                  headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+                  json={"model": "openai/gpt-4o-mini", "messages": [{"role": "user", "content": prompt}]},
+                  timeout=30,
+              )
+              resp.raise_for_status()
+              return resp.json()["choices"][0]["message"]["content"].strip()
+          ''',
+              "04_ai_script/06_nvidia_provider.py": '''import os
+          import requests
+
+
+          def generate_with_nvidia(prompt: str) -> str | None:
+              key = (os.getenv("NVIDIA_API_KEY") or "").strip()
+              if not key:
+                  return None
+              resp = requests.post(
+                  "https://integrate.api.nvidia.com/v1/chat/completions",
+                  headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+                  json={"model": "nvidia/llama-3.1-nemotron-70b-instruct", "messages": [{"role": "user", "content": prompt}]},
+                  timeout=30,
+              )
+              resp.raise_for_status()
+              return resp.json()["choices"][0]["message"].get("content", "").strip()
+          ''',
+              "04_ai_script/07_cohere_provider.py": '''import os
+          import requests
+
+
+          def generate_with_cohere(prompt: str) -> str | None:
+              key = (os.getenv("COHERE_API_KEY") or "").strip()
+              if not key:
+                  return None
+              resp = requests.post(
+                  "https://api.cohere.com/v2/chat",
+                  headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+                  json={"model": "command-r-plus", "messages": [{"role": "user", "content": prompt}]},
+                  timeout=30,
+              )
+              resp.raise_for_status()
+              return resp.json()["message"]["content"][0]["text"].strip()
+          ''',
+              "04_ai_script/08_huggingface_provider.py": '''def generate_with_huggingface(prompt: str) -> str | None:
+              return None
+          ''',
+              "04_ai_script/09_tavus_avatar_provider.py": '''def generate_with_tavus(script_text: str) -> str | None:
+              return None
+          ''',
+              "04_ai_script/10_script_callback.py": '''from cb_ref import run_callback_chain
+          from gem_ref import generate_with_gemini
+          from grq_ref import generate_with_groq
+          from opr_ref import generate_with_openrouter
+          from nvd_ref import generate_with_nvidia
+          from coh_ref import generate_with_cohere
+
+
+          def generate_script_with_callback(prompt: str, fallback_text: str) -> str:
+              return run_callback_chain(
+                  [
+                      lambda: generate_with_gemini(prompt),
+                      lambda: generate_with_groq(prompt),
+                      lambda: generate_with_openrouter(prompt),
+                      lambda: generate_with_nvidia(prompt),
+                      lambda: generate_with_cohere(prompt),
+                  ],
+                  default=fallback_text,
+              )
+          '''.replace("cb_ref", "01_shared_core.05_callback_runner").replace("gem_ref", "04_ai_script.03_gemini_provider").replace("grq_ref", "04_ai_script.04_groq_provider").replace("opr_ref", "04_ai_script.05_openrouter_provider").replace("nvd_ref", "04_ai_script.06_nvidia_provider").replace("coh_ref", "04_ai_script.07_cohere_provider"),
+              "04_ai_script/11_shared_translator.py": '''import requests
+          from scb_ref import generate_script_with_callback
+
+
+          def translate_shared(text: str, target_lang: str) -> str:
+              if not text.strip():
+                  return ""
+              ai_out = generate_script_with_callback(
+                  f"Translate accurately into {target_lang}. Return ONLY translation:\\n{text}",
+                  fallback_text="",
+              )
+              if ai_out and ai_out.strip():
+                  return ai_out.strip()
+              try:
+                  resp = requests.get(
+                      "https://api.mymemory.translated.net/get",
+                      params={"q": text[:450], "langpair": f"en|{target_lang}"},
+                      timeout=15,
+                  )
+                  if resp.status_code == 200:
+                      return resp.json().get("responseData", {}).get("translatedText", "").strip()
+              except Exception:
+                  pass
+              return text.strip()
+          '''.replace("scb_ref", "04_ai_script.10_script_callback"),
+
+              # 05_languages (1 file = 1 language rule + shared chunker & aligner)
+              "05_languages/01_arabic_fonts.py": '''ARABIC_FONTS = ["NotoNaskhArabic-Bold.ttf", "Amiri-Bold.ttf", "Cairo-Bold.ttf"]
+          ''',
+              "05_languages/02_arabic_colors.py": '''ARABIC_COLORS = ["#FFD166", "#80ED99", "#48CAE4", "#F4A261"]
+          ''',
+              "05_languages/03_arabic_translator.py": '''from tr_ref import translate_shared
+
+
+          def to_arabic(text: str) -> str:
+              return translate_shared(text, "ar") or "إنما الأعمال بالنيات"
+          '''.replace("tr_ref", "04_ai_script.11_shared_translator"),
+              "05_languages/04_english_fonts.py": '''ENGLISH_FONTS = ["Inter-Bold.ttf", "Montserrat-Bold.ttf", "Lora-Regular.ttf"]
+          ''',
+              "05_languages/05_english_colors.py": '''ENGLISH_COLORS = ["#FF9F1C", "#FFD166", "#A8DADC", "#F9C74F"]
+          ''',
+              "05_languages/06_english_formatter.py": '''def format_english(text: str) -> str:
+              return " ".join((text or "").split())
+          ''',
+              "05_languages/07_hindi_fonts.py": '''HINDI_FONTS = ["NotoSansDevanagari-Bold.ttf", "PalanquinDark-Bold.ttf", "Gotu-Regular.ttf"]
+          ''',
+              "05_languages/08_hindi_colors.py": '''HINDI_COLORS = ["#4CC9F0", "#F72585", "#FFB703", "#90E0EF"]
+          ''',
+              "05_languages/09_hindi_translator.py": '''from tr_ref import translate_shared
+
+
+          def to_hindi(text: str) -> str:
+              return translate_shared(text, "hi") or "इस्लामी मार्गदर्शन और हदीस शरीफ़"
+          '''.replace("tr_ref", "04_ai_script.11_shared_translator"),
+              "05_languages/10_word_chunker.py": '''import re
+
+
+          def split_two_words(text: str) -> list[str]:
+              clean = re.sub(r"[*_`#\\"'“”‘’:/\\\\|<>~\\[\\]{}()]+", " ", text or "")
+              words = re.sub(r"\\s+", " ", clean).strip().split()
+              return [" ".join(words[i : i + 2]) for i in range(0, len(words), 2)]
+          ''',
+              "05_languages/11_trilingual_aligner.py": '''from ch_ref import split_two_words
+
+
+          def align_three_languages(ar_text: str, hi_text: str, en_text: str) -> list[tuple[str, str, str]]:
+              hi_chunks = split_two_words(hi_text) or ["हदीस शरीफ़"]
+              ar_chunks = split_two_words(ar_text) or ["إنما الأعمال"]
+              en_chunks = split_two_words(en_text) or ["Hadith Sharif"]
+              total = len(hi_chunks)
+              aligned = []
+              for idx in range(total):
+                  a_item = ar_chunks[min(len(ar_chunks) - 1, int(idx * len(ar_chunks) / total))]
+                  e_item = en_chunks[min(len(en_chunks) - 1, int(idx * len(en_chunks) / total))]
+                  aligned.append((a_item, hi_chunks[idx], e_item))
+              return aligned
+          '''.replace("ch_ref", "05_languages.10_word_chunker"),
+
+              # 06_tts_voice (1 file = 1 TTS engine + cleaner + silent fallback + callback)
+              "06_tts_voice/01_tts_text_cleaner.py": '''def clean_tts_text(text: str) -> str:
+              return " ".join((text or "").split())
+          ''',
+              "06_tts_voice/02_edge_tts_provider.py": '''import asyncio
+          from pathlib import Path
+          import edge_tts
+          from cl_ref import clean_tts_text
+
+
+          def synth_edge_tts(text: str, out_path: str, voice: str = "hi-IN-MadhurNeural") -> str | None:
+              target = Path(out_path)
+              target.parent.mkdir(parents=True, exist_ok=True)
+              async def _save() -> None:
+                  comm = edge_tts.Communicate(clean_tts_text(text), voice)
+                  await comm.save(str(target))
+              asyncio.run(_save())
+              return str(target) if target.exists() and target.stat().st_size > 1000 else None
+          '''.replace("cl_ref", "06_tts_voice.01_tts_text_cleaner"),
+              "06_tts_voice/03_elevenlabs_provider.py": '''import os
+          from pathlib import Path
+          import requests
+          from cl_ref import clean_tts_text
+
+
+          def synth_elevenlabs_tts(text: str, out_path: str, voice_id: str = "pNInz6obpgDQGcFmaJgB") -> str | None:
+              key = (os.getenv("ELEVENLABS_API_KEY") or "").strip()
+              if not key:
+                  return None
+              resp = requests.post(
+                  f"https://api.elevenlabs.io/v1/text-to-speech/{voice_id}",
+                  headers={"xi-api-key": key, "Content-Type": "application/json"},
+                  json={"text": clean_tts_text(text), "model_id": "eleven_multilingual_v2"},
+                  timeout=60,
+              )
+              if resp.status_code == 200 and len(resp.content) > 1000:
+                  target = Path(out_path)
+                  target.parent.mkdir(parents=True, exist_ok=True)
+                  target.write_bytes(resp.content)
+                  return str(target)
+              return None
+          '''.replace("cl_ref", "06_tts_voice.01_tts_text_cleaner"),
+              "06_tts_voice/04_tanvo_tts_provider.py": '''import os
+
+
+          def synth_tanvo_tts(text: str, out_path: str) -> str | None:
+              key = (os.getenv("TANVO_API_KEY") or "").strip()
+              if not key:
+                  return None
+              return None
+          ''',
+              "06_tts_voice/05_silent_audio_fallback.py": '''from pathlib import Path
+          import subprocess
+
+
+          def generate_silent_audio(out_path: str, duration_sec: float = 15.0) -> str | None:
+              target = Path(out_path)
+              target.parent.mkdir(parents=True, exist_ok=True)
+              subprocess.run(
+                  ["ffmpeg", "-y", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo", "-t", str(duration_sec), str(target)],
+                  check=False,
+              )
+              return str(target) if target.exists() else None
+          ''',
+              "06_tts_voice/06_tts_callback.py": '''from cb_ref import run_callback_chain
+          from el_ref import synth_elevenlabs_tts
+          from ed_ref import synth_edge_tts
+          from tv_ref import synth_tanvo_tts
+          from sl_ref import generate_silent_audio
+
+
+          def synthesize_voice_with_callback(text: str, out_path: str, duration_sec: float = 15.0) -> str | None:
+              return run_callback_chain(
+                  [
+                      lambda: synth_elevenlabs_tts(text, out_path),
+                      lambda: synth_edge_tts(text, out_path),
+                      lambda: synth_tanvo_tts(text, out_path),
+                      lambda: generate_silent_audio(out_path, duration_sec),
+                  ]
+              )
+          '''.replace("cb_ref", "01_shared_core.05_callback_runner").replace("el_ref", "06_tts_voice.03_elevenlabs_provider").replace("ed_ref", "06_tts_voice.02_edge_tts_provider").replace("tv_ref", "06_tts_voice.04_tanvo_tts_provider").replace("sl_ref", "06_tts_voice.05_silent_audio_fallback"),
+
+              # 07_stock_media (1 file = 1 media provider + callback chain)
+              "07_stock_media/01_pexels_video.py": '''import os
+          import random
+          from pathlib import Path
+          import requests
+
+
+          def fetch_pexels_video(query: str, out_path: str, orientation: str = "portrait") -> str | None:
+              key = (os.getenv("PEXELS_API_KEY") or "").strip()
+              if not key:
+                  return None
+              resp = requests.get(
+                  "https://api.pexels.com/videos/search",
+                  headers={"Authorization": key},
+                  params={"query": query, "orientation": orientation, "page": random.randint(1, 5), "per_page": 10},
+                  timeout=20,
+              )
+              resp.raise_for_status()
+              vids = resp.json().get("videos", [])
+              random.shuffle(vids)
+              for vid in vids:
+                  vfiles = vid.get("video_files", [])
+                  if vfiles:
+                      blob = requests.get(vfiles[0]["link"], timeout=40).content
+                      if len(blob) > 10000:
+                          target = Path(out_path)
+                          target.parent.mkdir(parents=True, exist_ok=True)
+                          target.write_bytes(blob)
+                          return str(target)
+              return None
+          ''',
+              "07_stock_media/02_pixabay_video.py": '''import os
+          import random
+          from pathlib import Path
+          import requests
+
+
+          def fetch_pixabay_video(query: str, out_path: str, orientation: str = "portrait") -> str | None:
+              key = (os.getenv("PIXABAY_API_KEY") or "").strip()
+              if not key:
+                  return None
+              orient = "horizontal" if orientation == "landscape" else "vertical"
+              resp = requests.get(
+                  "https://pixabay.com/api/videos/",
+                  params={"key": key, "q": query, "orientation": orient, "page": random.randint(1, 4), "per_page": 10},
+                  timeout=20,
+              )
+              resp.raise_for_status()
+              hits = resp.json().get("hits", [])
+              random.shuffle(hits)
+              for hit in hits:
+                  url = hit.get("videos", {}).get("large", {}).get("url")
+                  if url:
+                      blob = requests.get(url, timeout=40).content
+                      if len(blob) > 10000:
+                          target = Path(out_path)
+                          target.parent.mkdir(parents=True, exist_ok=True)
+                          target.write_bytes(blob)
+                          return str(target)
+              return None
+          ''',
+              "07_stock_media/03_pollinations_image.py": '''import os
+          import random
+          import urllib.parse
+          from pathlib import Path
+          import requests
+
+
+          def fetch_pollinations_image(prompt: str, out_path: str, width: int = 1080, height: int = 1920) -> str | None:
+              _ = (os.getenv("POLLINATIONS_API_KEY") or "").strip()
+              encoded = urllib.parse.quote(prompt)
+              seed = random.randint(1, 99999)
+              url = f"https://image.pollinations.ai/prompt/{encoded}?width={width}&height={height}&seed={seed}&nologo=true"
+              blob = requests.get(url, timeout=45).content
+              if len(blob) > 2000:
+                  target = Path(out_path)
+                  target.parent.mkdir(parents=True, exist_ok=True)
+                  target.write_bytes(blob)
+                  return str(target)
+              return None
+          ''',
+              "07_stock_media/04_coverr_video.py": '''import os
+          import random
+          from pathlib import Path
+          import requests
+
+
+          def fetch_coverr_video(query: str, out_path: str) -> str | None:
+              key = (os.getenv("COVERR_API_KEY") or "").strip()
+              if not key:
+                  return None
+              resp = requests.get(
+                  "https://api.coverr.co/videos",
+                  headers={"Authorization": f"Bearer {key}"},
+                  params={"query": query, "page": random.randint(1, 4), "page_size": 10},
+                  timeout=20,
+              )
+              resp.raise_for_status()
+              hits = resp.json().get("hits", [])
+              random.shuffle(hits)
+              for hit in hits:
+                  url = hit.get("urls", {}).get("mp4")
+                  if url:
+                      blob = requests.get(url, timeout=40).content
+                      if len(blob) > 10000:
+                          target = Path(out_path)
+                          target.parent.mkdir(parents=True, exist_ok=True)
+                          target.write_bytes(blob)
+                          return str(target)
+              return None
+          ''',
+              "07_stock_media/05_magichour_media.py": '''import os
+
+
+          def fetch_magichour_media(prompt: str, out_path: str) -> str | None:
+              key = (os.getenv("MAGICHOUR_API_KEY") or "").strip()
+              if not key:
+                  return None
+              return None
+          ''',
+              "07_stock_media/06_anges_media.py": '''import os
+
+
+          def fetch_anges_media(prompt: str, out_path: str) -> str | None:
+              key = (os.getenv("ANGES_API_KEY") or "").strip()
+              if not key:
+                  return None
+              return None
+          ''',
+              "07_stock_media/07_freesound_audio.py": '''import os
+          from pathlib import Path
+          import subprocess
+          import requests
+
+
+          def fetch_freesound_music(duration: float, out_path: str) -> str | None:
+              key = (os.getenv("FREESOUND_API_KEY") or "").strip()
+              if not key:
+                  return None
+              resp = requests.get(
+                  "https://freesound.org/apiv2/search/text/",
+                  params={"query": "soft ambient peaceful islamic", "token": key, "fields": "previews", "page_size": 5},
+                  timeout=20,
+              )
+              resp.raise_for_status()
+              results = resp.json().get("results", [])
+              if not results:
+                  return None
+              url = results[0].get("previews", {}).get("preview-hq-mp3")
+              if not url:
+                  return None
+              raw_path = Path(f"{out_path}.raw.mp3")
+              raw_path.parent.mkdir(parents=True, exist_ok=True)
+              raw_path.write_bytes(requests.get(url, timeout=30).content)
+              subprocess.run(
+                  ["ffmpeg", "-y", "-stream_loop", "-1", "-i", str(raw_path), "-t", str(duration), "-c:a", "libmp3lame", "-b:a", "192k", out_path],
+                  check=True,
+                  capture_output=True,
+              )
+              raw_path.unlink(missing_ok=True)
+              return out_path if Path(out_path).exists() else None
+          ''',
+              "07_stock_media/08_pixabay_music.py": '''from fs_ref import fetch_freesound_music
+
+
+          def fetch_pixabay_music(duration: float, out_path: str) -> str | None:
+              return fetch_freesound_music(duration, out_path)
+          '''.replace("fs_ref", "07_stock_media.07_freesound_audio"),
+              "07_stock_media/09_media_callback.py": '''from cb_ref import run_callback_chain
+          from px_ref import fetch_pexels_video
+          from pb_ref import fetch_pixabay_video
+          from cv_ref import fetch_coverr_video
+          from pl_ref import fetch_pollinations_image
+
+
+          def fetch_bg_media_with_callback(query: str, out_path: str, orientation: str = "portrait") -> str | None:
+              return run_callback_chain(
+                  [
+                      lambda: fetch_pexels_video(query, out_path, orientation),
+                      lambda: fetch_pixabay_video(query, out_path, orientation),
+                      lambda: fetch_coverr_video(query, out_path),
+                      lambda: fetch_pollinations_image(query, out_path),
+                  ]
+              )
+          '''.replace("cb_ref", "01_shared_core.05_callback_runner").replace("px_ref", "07_stock_media.01_pexels_video").replace("pb_ref", "07_stock_media.02_pixabay_video").replace("cv_ref", "07_stock_media.04_coverr_video").replace("pl_ref", "07_stock_media.03_pollinations_image"),
+
+              # 08_visual_cards (1 file = 1 visual card/helper)
+              "08_visual_cards/01_intro_text_generator.py": '''from scb_ref import generate_script_with_callback
+
+
+          def build_intro_title() -> str:
+              return generate_script_with_callback(
+                  "Write a 3-word Islamic video intro title. Only output text.",
+                  fallback_text="SAWAJ STUDIO Presents",
+              )
+          '''.replace("scb_ref", "04_ai_script.10_script_callback"),
+              "08_visual_cards/02_body_overlay_renderer.py": '''from pathlib import Path
+          from PIL import Image, ImageDraw, ImageFont
+          from ar_col_ref import ARABIC_COLORS
+          from hi_col_ref import HINDI_COLORS
+          from en_col_ref import ENGLISH_COLORS
+
+
+          def render_trilingual_overlay(out_png: Path, width: int, height: int, ar_txt: str, hi_txt: str, en_txt: str, idx: int) -> str:
+              img = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+              draw = ImageDraw.Draw(img)
+              font = ImageFont.load_default()
+              y_base = int(height * 0.56)
+              for row_idx, (txt, palette) in enumerate(((ar_txt, ARABIC_COLORS), (hi_txt, HINDI_COLORS), (en_txt, ENGLISH_COLORS))):
+                  if txt:
+                      color = palette[idx % len(palette)]
+                      draw.text((110, y_base + row_idx * 90), txt, font=font, fill=color)
+              out_png.parent.mkdir(parents=True, exist_ok=True)
+              img.save(out_png, "PNG")
+              return str(out_png)
+          '''.replace("ar_col_ref", "05_languages.02_arabic_colors").replace("hi_col_ref", "05_languages.08_hindi_colors").replace("en_col_ref", "05_languages.05_english_colors"),
+              "08_visual_cards/03_cta_text_generator.py": '''from scb_ref import generate_script_with_callback
+
+
+          def build_cta_text() -> str:
+              return generate_script_with_callback(
+                  "Write a 4-word Call To Action for an Islamic video. Only output text.",
+                  fallback_text="Like • Subscribe • Comment • Follow",
+              )
+          '''.replace("scb_ref", "04_ai_script.10_script_callback"),
+              "08_visual_cards/04_cta_card_renderer.py": '''from pathlib import Path
+          from PIL import Image, ImageDraw, ImageFont
+          from cta_txt_ref import build_cta_text
+
+
+          def render_cta_card(out_png: Path, width: int = 1080, height: int = 1920) -> str:
+              img = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+              draw = ImageDraw.Draw(img)
+              font = ImageFont.load_default()
+              draw.text((width // 2, int(height * 0.65)), build_cta_text(), font=font, fill="#FFD700", anchor="mm")
+              out_png.parent.mkdir(parents=True, exist_ok=True)
+              img.save(out_png, "PNG")
+              return str(out_png)
+          '''.replace("cta_txt_ref", "08_visual_cards.03_cta_text_generator"),
+              "08_visual_cards/05_outro_text_generator.py": '''from scb_ref import generate_script_with_callback
+
+
+          def build_outro_phrase() -> str:
+              return generate_script_with_callback(
+                  "Write a 3-word Islamic video outro phrase. Only output text.",
+                  fallback_text="JazakAllah Khair",
+              )
+          '''.replace("scb_ref", "04_ai_script.10_script_callback"),
+              "08_visual_cards/06_ass_header_builder.py": '''def build_ass_header(width: int, height: int) -> str:
+              return f"[Script Info]\\nPlayResX: {width}\\nPlayResY: {height}\\n"
+          ''',
+              "08_visual_cards/07_fade_transition.py": '''def build_fade_filter(duration_sec: float = 0.4) -> str:
+              return f"fade=t=in:st=0:d={duration_sec}"
+          ''',
+              "08_visual_cards/08_vignette_fx.py": '''def get_vignette_spec() -> dict:
+              return {"vignette": True}
+          ''',
+              "08_visual_cards/09_section_music_volume.py": '''def get_section_music_volume() -> float:
+              return 0.20
+          ''',
+              "08_visual_cards/10_section_voice_volume.py": '''def get_section_voice_volume() -> float:
+              return 1.0
+          ''',
+
+              # 09_render_engine (1 file = 1 render step + callback + composer)
+              "09_render_engine/01_audio_duration.py": '''import math
+          import subprocess
+          from pathlib import Path
+
+
+          def probe_audio_duration(audio_path: str | None, fallback_sec: float = 50.0) -> float:
+              if not audio_path or not Path(audio_path).exists():
+                  return fallback_sec
+              try:
+                  cmd = [
+                      "ffprobe", "-v", "error", "-show_entries", "format=duration",
+                      "-of", "default=noprint_wrappers=1:nokey=1", str(audio_path),
+                  ]
+                  val = float(subprocess.check_output(cmd, text=True, stderr=subprocess.DEVNULL).strip())
+                  return val if math.isfinite(val) and val > 1.0 else fallback_sec
+              except Exception:
+                  return fallback_sec
+          ''',
+              "09_render_engine/02_clip_verifier.py": '''from pathlib import Path
+
+
+          def verify_media_file(file_path: str | None) -> str | None:
+              return file_path if file_path and Path(file_path).exists() else None
+          ''',
+              "09_render_engine/03_voice_track_prep.py": '''from cv_ref import verify_media_file
+
+
+          def prepare_voice_track(voice_path: str | None) -> str | None:
+              return verify_media_file(voice_path)
+          '''.replace("cv_ref", "09_render_engine.02_clip_verifier"),
+              "09_render_engine/04_music_track_prep.py": '''from cv_ref import verify_media_file
+
+
+          def prepare_music_track(music_path: str | None) -> str | None:
+              return verify_media_file(music_path)
+          '''.replace("cv_ref", "09_render_engine.02_clip_verifier"),
+              "09_render_engine/05_ffmpeg_mp4_renderer.py": '''from pathlib import Path
+          import subprocess
+
+
+          def render_mp4_with_ffmpeg(bg_file: str | None, voice_file: str | None, out_path: str, width: int, height: int, fps: int, duration: float, crf: int = 22) -> bool:
+              cmd = ["ffmpeg", "-y"]
+              if bg_file and Path(bg_file).exists():
+                  cmd.extend(["-stream_loop", "-1", "-i", str(bg_file)])
+              else:
+                  cmd.extend(["-f", "lavfi", "-i", f"color=c=0x101820:s={width}x{height}:r={fps}:d={duration}"])
+              if voice_file and Path(voice_file).exists():
+                  cmd.extend(["-i", str(voice_file)])
+              else:
+                  cmd.extend(["-f", "lavfi", "-i", f"anullsrc=r=44100:cl=stereo:d={duration}"])
+              cmd.extend([
+                  "-vf", f"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},fps={fps}",
+                  "-t", str(duration), "-c:v", "libx264", "-preset", "veryfast", "-crf", str(crf),
+                  "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(out_path),
+              ])
+              proc = subprocess.run(cmd, capture_output=True, text=True)
+              return proc.returncode == 0 and Path(out_path).exists()
+          ''',
+              "09_render_engine/06_render_callback.py": '''from cb_ref import run_callback_chain
+          from ren_ref import render_mp4_with_ffmpeg
+
+
+          def render_with_callback(bg_file: str | None, voice_file: str | None, out_path: str, cfg: dict, duration: float) -> bool:
+              return bool(
+                  run_callback_chain(
+                      [
+                          lambda: render_mp4_with_ffmpeg(bg_file, voice_file, out_path, cfg["width"], cfg["height"], cfg["fps"], duration, cfg["crf"]),
+                          lambda: render_mp4_with_ffmpeg(None, voice_file, out_path, cfg["width"], cfg["height"], cfg["fps"], duration, cfg["crf"]),
+                      ],
+                      default=False,
+                  )
+              )
+          '''.replace("cb_ref", "01_shared_core.05_callback_runner").replace("ren_ref", "09_render_engine.05_ffmpeg_mp4_renderer"),
+              "09_render_engine/07_video_composer.py": '''from pathlib import Path
+          from rd_ref import ensure_runtime_dirs
+          from mc_ref import get_mode_config
+          from cc_ref import fetch_next_content
+          from hi_ref import to_hindi
+          from ar_ref import to_arabic
+          from al_ref import align_three_languages
+          from tts_ref import synthesize_voice_with_callback
+          from dur_ref import probe_audio_duration
+          from med_ref import fetch_bg_media_with_callback
+          from rcb_ref import render_with_callback
+
+
+          def compose_mode_video(mode: str, temp_dir: Path) -> dict:
+              ensure_runtime_dirs()
+              cfg = get_mode_config(mode)
+              item = fetch_next_content()
+              en_txt = item.get("english", "The reward of deeds depends upon intentions.")
+              hi_txt = to_hindi(en_txt)
+              ar_txt = item.get("arabic") or to_arabic(en_txt)
+              chunks = align_three_languages(ar_txt, hi_txt, en_txt)
+              narration = "। ".join(row[1] for row in chunks)
+
+              voice_path = synthesize_voice_with_callback(narration, str(temp_dir / f"{mode}_voice.mp3"), cfg["min_sec"])
+              duration = round(min(cfg["max_sec"], max(cfg["min_sec"], probe_audio_duration(voice_path, cfg["min_sec"]))), 2)
+              orientation = "landscape" if cfg["width"] > cfg["height"] else "portrait"
+              bg_path = fetch_bg_media_with_callback("islamic mosque night", str(temp_dir / f"{mode}_bg.mp4"), orientation)
+              out_mp4 = str(temp_dir / f"{mode}_final_output.mp4")
+              ok = render_with_callback(bg_path, voice_path, out_mp4, cfg, duration)
+              return {"status": "ok" if ok else "error", "mode": mode, "output": out_mp4 if ok else None, "duration": duration}
+          '''.replace("rd_ref", "01_shared_core.03_runtime_dirs").replace("mc_ref", "01_shared_core.07_mode_config").replace("cc_ref", "03_islamic_data.06_content_callback").replace("hi_ref", "05_languages.09_hindi_translator").replace("ar_ref", "05_languages.03_arabic_translator").replace("al_ref", "05_languages.11_trilingual_aligner").replace("tts_ref", "06_tts_voice.06_tts_callback").replace("dur_ref", "09_render_engine.01_audio_duration").replace("med_ref", "07_stock_media.09_media_callback").replace("rcb_ref", "09_render_engine.06_render_callback"),
+
+              # 10_gdrive_sync (Shared token refresh + multipart upload + mode uploaders + callback)
+              "10_gdrive_sync/01_gdrive_token_refresh.py": '''import json
+          import urllib.parse
+          import urllib.request
+          from sec_ref import get_secret
+
+
+          def refresh_gdrive_access_token() -> str | None:
+              client_id = get_secret("GDRIVE_CLIENT_ID")
+              client_secret = get_secret("GDRIVE_CLIENT_SECRET")
+              refresh_token = get_secret("GDRIVE_REFRESH_TOKEN")
+              if not (client_id and client_secret and refresh_token):
+                  return None
+              payload = urllib.parse.urlencode({
+                  "client_id": client_id,
+                  "client_secret": client_secret,
+                  "refresh_token": refresh_token,
+                  "grant_type": "refresh_token",
+              }).encode("utf-8")
+              req = urllib.request.Request("https://oauth2.googleapis.com/token", data=payload, method="POST")
+              with urllib.request.urlopen(req, timeout=30) as resp:
+                  return json.loads(resp.read().decode("utf-8")).get("access_token")
+          '''.replace("sec_ref", "01_shared_core.01_env_secret_loader"),
+              "10_gdrive_sync/02_gdrive_multipart_upload.py": '''import json
+          from pathlib import Path
+          import urllib.request
+          from tok_ref import refresh_gdrive_access_token
+
+
+          def upload_file_to_gdrive_folder(file_path: str, folder_id: str = "") -> dict:
+              path = Path(file_path)
+              if not path.exists():
+                  return {"uploaded": False, "error": "File missing"}
+              token = refresh_gdrive_access_token()
+              if not token:
+                  return {"uploaded": False, "error": "Missing GDrive credentials"}
+              meta = {"name": path.name, **({"parents": [folder_id]} if folder_id else {})}
+              boundary = "SawajBoundary778899"
+              body = (
+                  f"--{boundary}\\r\\nContent-Type: application/json\\r\\n\\r\\n{json.dumps(meta)}"
+                  f"\\r\\n--{boundary}\\r\\nContent-Type: video/mp4\\r\\n\\r\\n".encode("utf-8")
+                  + path.read_bytes()
+                  + f"\\r\\n--{boundary}--\\r\\n".encode("utf-8")
+              )
+              req = urllib.request.Request(
+                  "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,webViewLink",
+                  data=body,
+                  headers={"Authorization": f"Bearer {token}", "Content-Type": f"multipart/related; boundary={boundary}"},
+                  method="POST",
+              )
+              with urllib.request.urlopen(req, timeout=240) as resp:
+                  parsed = json.loads(resp.read().decode("utf-8"))
+              return {"uploaded": True, "file_id": parsed.get("id"), "link": parsed.get("webViewLink")}
+          '''.replace("tok_ref", "10_gdrive_sync.01_gdrive_token_refresh"),
+              "10_gdrive_sync/03_story_drive_uploader.py": '''from sec_ref import get_secret
+          from up_ref import upload_file_to_gdrive_folder
+
+
+          def upload_story_video(file_path: str) -> dict:
+              return upload_file_to_gdrive_folder(file_path, get_secret("GDRIVE_F_STORY_ID"))
+          '''.replace("sec_ref", "01_shared_core.01_env_secret_loader").replace("up_ref", "10_gdrive_sync.02_gdrive_multipart_upload"),
+              "10_gdrive_sync/04_short_drive_uploader.py": '''from sec_ref import get_secret
+          from up_ref import upload_file_to_gdrive_folder
+
+
+          def upload_short_video(file_path: str) -> dict:
+              return upload_file_to_gdrive_folder(file_path, get_secret("GDRIVE_F_SHORT_ID"))
+          '''.replace("sec_ref", "01_shared_core.01_env_secret_loader").replace("up_ref", "10_gdrive_sync.02_gdrive_multipart_upload"),
+              "10_gdrive_sync/05_long_drive_uploader.py": '''from sec_ref import get_secret
+          from up_ref import upload_file_to_gdrive_folder
+
+
+          def upload_long_video(file_path: str) -> dict:
+              return upload_file_to_gdrive_folder(file_path, get_secret("GDRIVE_F_LONG_ID"))
+          '''.replace("sec_ref", "01_shared_core.01_env_secret_loader").replace("up_ref", "10_gdrive_sync.02_gdrive_multipart_upload"),
+              "10_gdrive_sync/06_gdrive_callback.py": '''from cb_ref import run_callback_chain
+          from up_ref import upload_file_to_gdrive_folder
+
+
+          def upload_with_callback(file_path: str, primary_folder_id: str) -> dict:
+              return run_callback_chain(
+                  [
+                      lambda: upload_file_to_gdrive_folder(file_path, primary_folder_id),
+                      lambda: upload_file_to_gdrive_folder(file_path, ""),
+                  ],
+                  default={"uploaded": False, "error": "Upload failed"},
+              )
+          '''.replace("cb_ref", "01_shared_core.05_callback_runner").replace("up_ref", "10_gdrive_sync.02_gdrive_multipart_upload"),
+
+              # 11_error_monitor
+              "11_error_monitor/01_error_classifier.py": '''def classify_error(exc: Exception) -> str:
+              return type(exc).__name__
+          ''',
+              "11_error_monitor/02_error_logger.py": '''from pathlib import Path
+
+
+          def append_error_log(message: str, log_path: Path = Path("09_render_engine/logs/errors.log")) -> None:
+              log_path.parent.mkdir(parents=True, exist_ok=True)
+              with log_path.open("a", encoding="utf-8") as handle:
+                  handle.write(message.rstrip() + "\\n")
+          ''',
+              "11_error_monitor/03_error_reporter.py": '''def format_error_report(step: str, exc: Exception) -> str:
+              return f"[{step}] {type(exc).__name__}: {exc}"
+          ''',
+
+              # 12_mode_story, 13_mode_short, 14_mode_long, 15_cli_entrypoint
+              "12_mode_story/01_story_config.py": '''MODE_NAME = "story"
+          ''',
+              "12_mode_story/02_story_runner.py": '''from pathlib import Path
+          from cmp_ref import compose_mode_video
+          from gdr_ref import upload_story_video
+
+
+          def run_story(temp_dir: Path = Path("09_render_engine/temp")) -> dict:
+              result = compose_mode_video("story", temp_dir)
+              if result.get("status") == "ok" and result.get("output"):
+                  result["gdrive"] = upload_story_video(result["output"])
+              return result
+          '''.replace("cmp_ref", "09_render_engine.07_video_composer").replace("gdr_ref", "10_gdrive_sync.03_story_drive_uploader"),
+              "13_mode_short/01_short_config.py": '''MODE_NAME = "short"
+          ''',
+              "13_mode_short/02_short_runner.py": '''from pathlib import Path
+          from cmp_ref import compose_mode_video
+          from gdr_ref import upload_short_video
+
+
+          def run_short(temp_dir: Path = Path("09_render_engine/temp")) -> dict:
+              result = compose_mode_video("short", temp_dir)
+              if result.get("status") == "ok" and result.get("output"):
+                  result["gdrive"] = upload_short_video(result["output"])
+              return result
+          '''.replace("cmp_ref", "09_render_engine.07_video_composer").replace("gdr_ref", "10_gdrive_sync.04_short_drive_uploader"),
+              "14_mode_long/01_long_config.py": '''MODE_NAME = "long"
+          ''',
+              "14_mode_long/02_long_runner.py": '''from pathlib import Path
+          from cmp_ref import compose_mode_video
+          from gdr_ref import upload_long_video
+
+
+          def run_long(temp_dir: Path = Path("09_render_engine/temp")) -> dict:
+              result = compose_mode_video("long", temp_dir)
+              if result.get("status") == "ok" and result.get("output"):
+                  result["gdrive"] = upload_long_video(result["output"])
+              return result
+          '''.replace("cmp_ref", "09_render_engine.07_video_composer").replace("gdr_ref", "10_gdrive_sync.05_long_drive_uploader"),
+              "15_cli_entrypoint/01_main_cli.py": '''import argparse
+          import json
+          from st_ref import run_story
+          from sh_ref import run_short
+          from lg_ref import run_long
+
+
+          def main() -> None:
+              parser = argparse.ArgumentParser()
+              parser.add_argument("mode", nargs="?", default="story", choices=["story", "short", "long"])
+              args = parser.parse_args()
+              runners = {"story": run_story, "short": run_short, "long": run_long}
+              print(json.dumps(runners[args.mode](), ensure_ascii=False))
+
+
+          if __name__ == "__main__":
+              main()
+          '''.replace("st_ref", "12_mode_story.02_story_runner").replace("sh_ref", "13_mode_short.02_short_runner").replace("lg_ref", "14_mode_long.02_long_runner"),
+          }
+
+          created_count = 0
+          for rel_path, content in files.items():
+              target = root / rel_path
+              target.parent.mkdir(parents=True, exist_ok=True)
+              if overwrite or not target.exists():
+                  target.write_text(content.lstrip("\n"), encoding="utf-8")
+                  created_count += 1
+
+          print(f"Scaffolded files written: {created_count}")
+          PY
+
+      - name: "💾 Commit & Push New Folder Structure to Development"
+        shell: bash
+        env:
+          COMMIT_MSG: ${{ inputs.commit_message }}
+        run: |
+          set -Eeuo pipefail
+          git config user.name "Sawaj Studio Bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add -A
+          if git diff --staged --quiet; then
+            echo "No changes to commit."
+            exit 0
+          fi
+          git commit -m "$COMMIT_MSG"
+          git pull --rebase --autostash || true
+          git push
