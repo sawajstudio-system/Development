@@ -103,6 +103,10 @@ jobs:
               "total_files_audited": 0,
           }
 
+          def dedent_block(code: str, indent: int = 10) -> str:
+              prefix = " " * indent
+              return "\n".join(line[indent:] if line.startswith(prefix) else line for line in code.strip("\n").splitlines()) + "\n"
+
           def write_file_safe(rel_path: str, content: str) -> None:
               target = root / rel_path
               old_text = target.read_text(encoding="utf-8") if target.exists() else None
@@ -144,8 +148,8 @@ jobs:
           if wg_path.exists():
               wg_text = wg_path.read_text(encoding="utf-8")
               new_wg = wg_text.replace(
-                  '.github1/workflows1.1/Video generator1.1.1.yml',
-                  '.github/workflows/Video Generator.yml',
+                  ".github1/workflows1.1/Video generator1.1.1.yml",
+                  ".github/workflows/Video Generator.yml",
               )
               if "ffmpeg -version" not in new_wg:
                   new_wg = new_wg.replace(
@@ -163,7 +167,8 @@ jobs:
                   log["files_patched"].append(".github/workflows/Video Generator.yml")
 
           # 4. Harden tts_voice25/edge_tts_fetching2.py
-          edge_tts_code = '''from __future__ import annotations
+          edge_tts_code = dedent_block('''
+          from __future__ import annotations
 
           import asyncio
           import logging
@@ -219,12 +224,12 @@ jobs:
 
 
           synthesize_speech = fetch_edge_tts
-          '''
-          edge_tts_code = "\n".join(line[10:] if line.startswith("          ") else line for line in edge_tts_code.strip("\n").splitlines()) + "\n"
+          ''')
           write_file_safe("tts_voice25/edge_tts_fetching2.py", edge_tts_code)
 
           # 5. Harden stock_media23/pollinations_fetching8.py
-          pollinations_code = '''from __future__ import annotations
+          pollinations_code = dedent_block('''
+          from __future__ import annotations
 
           import logging
           import urllib.parse
@@ -277,12 +282,168 @@ jobs:
 
               target.write_bytes(data)
               return True
-          '''
-          pollinations_code = "\n".join(line[10:] if line.startswith("          ") else line for line in pollinations_code.strip("\n").splitlines()) + "\n"
+          ''')
           write_file_safe("stock_media23/pollinations_fetching8.py", pollinations_code)
 
-          # 6. Harden engine12/ffmpeg_render_worker5.py with safe re-encoding concat & guards
-          render_worker_code = '''from __future__ import annotations
+          # 6. Harden stock_media23/pexels_video_fetching5.py
+          pexels_code = dedent_block('''
+          from __future__ import annotations
+
+          import json
+          import logging
+          import os
+          import urllib.parse
+          import urllib.request
+          from pathlib import Path
+
+          logger = logging.getLogger(__name__)
+
+
+          def _download_file(url: str, dest: Path, timeout: int = 60, min_bytes: int = 10240) -> bool:
+              req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 SawajStudio/1.0"})
+              try:
+                  with urllib.request.urlopen(req, timeout=timeout) as resp:
+                      status = getattr(resp, "status", 200)
+                      data = resp.read()
+              except Exception as exc:
+                  logger.warning("Pexels video download failed: %s", exc)
+                  return False
+              if status != 200 or len(data) < min_bytes:
+                  return False
+              dest.parent.mkdir(parents=True, exist_ok=True)
+              dest.write_bytes(data)
+              return True
+
+
+          def fetch_pexels_video(
+              query: str,
+              out_path: str | Path,
+              api_key: str | None = None,
+              orientation: str = "portrait",
+              per_page: int = 6,
+              min_bytes: int = 10240,
+          ) -> bool:
+              """Fetch a Pexels video matching orientation and verify downloaded file size."""
+              key = (api_key or os.getenv("PEXELS_API_KEY") or "").strip()
+              clean_query = (query or "").strip()
+              if not key or not clean_query:
+                  return False
+
+              orient = "landscape" if str(orientation).lower() == "landscape" else "portrait"
+              params = urllib.parse.urlencode({"query": clean_query, "orientation": orient, "per_page": per_page})
+              url = f"https://api.pexels.com/videos/search?{params}"
+              req = urllib.request.Request(
+                  url,
+                  headers={
+                      "Authorization": key,
+                      "User-Agent": "Mozilla/5.0 SawajStudio/1.0",
+                  },
+              )
+              try:
+                  with urllib.request.urlopen(req, timeout=30) as resp:
+                      payload = json.loads(resp.read().decode("utf-8", errors="replace"))
+              except Exception as exc:
+                  logger.warning("Pexels search failed for '%s': %s", clean_query, exc)
+                  return False
+
+              videos = payload.get("videos") or []
+              target = Path(out_path)
+              for vid in videos:
+                  w = int(vid.get("width") or 0)
+                  h = int(vid.get("height") or 0)
+                  if orient == "portrait" and w > 0 and h > 0 and h < w:
+                      continue
+                  if orient == "landscape" and w > 0 and h > 0 and w < h:
+                      continue
+                  files = sorted(
+                      vid.get("video_files") or [],
+                      key=lambda item: int(item.get("width") or 0),
+                      reverse=True,
+                  )
+                  for vf in files:
+                      link = vf.get("link")
+                      if link and _download_file(link, target, min_bytes=min_bytes):
+                          return True
+              return False
+          ''')
+          write_file_safe("stock_media23/pexels_video_fetching5.py", pexels_code)
+
+          # 7. Harden stock_media23/pixabay_video_fetching7.py
+          pixabay_code = dedent_block('''
+          from __future__ import annotations
+
+          import json
+          import logging
+          import os
+          import urllib.parse
+          import urllib.request
+          from pathlib import Path
+
+          logger = logging.getLogger(__name__)
+
+
+          def _download_file(url: str, dest: Path, timeout: int = 60, min_bytes: int = 10240) -> bool:
+              req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 SawajStudio/1.0"})
+              try:
+                  with urllib.request.urlopen(req, timeout=timeout) as resp:
+                      status = getattr(resp, "status", 200)
+                      data = resp.read()
+              except Exception as exc:
+                  logger.warning("Pixabay video download failed: %s", exc)
+                  return False
+              if status != 200 or len(data) < min_bytes:
+                  return False
+              dest.parent.mkdir(parents=True, exist_ok=True)
+              dest.write_bytes(data)
+              return True
+
+
+          def fetch_pixabay_video(
+              query: str,
+              out_path: str | Path,
+              api_key: str | None = None,
+              orientation: str = "portrait",
+              per_page: int = 6,
+              min_bytes: int = 10240,
+          ) -> bool:
+              """Fetch a Pixabay video and verify downloaded file size."""
+              key = (api_key or os.getenv("PIXABAY_API_KEY") or "").strip()
+              clean_query = (query or "").strip()
+              if not key or not clean_query:
+                  return False
+
+              params = urllib.parse.urlencode({"key": key, "q": clean_query, "per_page": per_page})
+              url = f"https://pixabay.com/api/videos/?{params}"
+              req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 SawajStudio/1.0"})
+              try:
+                  with urllib.request.urlopen(req, timeout=30) as resp:
+                      payload = json.loads(resp.read().decode("utf-8", errors="replace"))
+              except Exception as exc:
+                  logger.warning("Pixabay search failed for '%s': %s", clean_query, exc)
+                  return False
+
+              orient = "landscape" if str(orientation).lower() == "landscape" else "portrait"
+              target = Path(out_path)
+              for hit in payload.get("hits") or []:
+                  videos = hit.get("videos") or {}
+                  for quality in ("large", "medium", "small", "tiny"):
+                      vinfo = videos.get(quality) or {}
+                      w = int(vinfo.get("width") or 0)
+                      h = int(vinfo.get("height") or 0)
+                      if orient == "portrait" and w > 0 and h > 0 and h < w:
+                          continue
+                      if orient == "landscape" and w > 0 and h > 0 and w < h:
+                          continue
+                      link = vinfo.get("url")
+                      if link and _download_file(link, target, min_bytes=min_bytes):
+                          return True
+              return False
+          ''')
+          write_file_safe("stock_media23/pixabay_video_fetching7.py", pixabay_code)
+
+          # 8. Harden engine12/ffmpeg_render_worker5.py
+          render_worker_code = dedent_block('''
+          from __future__ import annotations
 
           import logging
           import shutil
@@ -401,11 +562,98 @@ jobs:
               if not out_file.is_file() or out_file.stat().st_size < 1024:
                   raise RuntimeError(f"Concat output failed or empty: {out_file}")
               return out_file
-          '''
-          render_worker_code = "\n".join(line[10:] if line.startswith("          ") else line for line in render_worker_code.strip("\n").splitlines()) + "\n"
+          ''')
           write_file_safe("engine12/ffmpeg_render_worker5.py", render_worker_code)
 
-          # 7. Audit all files & syntax-check all Python files
+          # 9. Harden engine12/pipeline_worker9.py with duration bounds & orientation resolution
+          pipeline_worker_code = dedent_block('''
+          from __future__ import annotations
+
+          from dataclasses import dataclass
+          from pathlib import Path
+          from typing import Any
+
+          from engine12.ffmpeg_render_worker5 import concat_videos_safe, probe_duration
+
+          MODE_BOUNDS: dict[str, tuple[int, int, int]] = {
+              "story": (50, 55, 52),
+              "short": (60, 120, 75),
+              "long": (180, 600, 240),
+          }
+
+
+          @dataclass(frozen=True)
+          class ModeSpec:
+              mode: str
+              min_sec: int
+              max_sec: int
+              target_sec: int
+              orientation: str
+              width: int
+              height: int
+
+
+          def resolve_mode_spec(
+              mode: str = "story",
+              orientation: str | None = None,
+              target_sec: int | None = None,
+          ) -> ModeSpec:
+              norm_mode = (mode or "story").strip().lower()
+              if norm_mode not in MODE_BOUNDS:
+                  norm_mode = "story"
+              min_s, max_s, default_target = MODE_BOUNDS[norm_mode]
+              chosen_target = default_target if target_sec is None else max(min_s, min(max_s, int(target_sec)))
+
+              if orientation:
+                  norm_orient = "landscape" if str(orientation).strip().lower() == "landscape" else "portrait"
+              else:
+                  norm_orient = "landscape" if norm_mode == "long" else "portrait"
+
+              if norm_orient == "landscape":
+                  width, height = 1920, 1080
+              else:
+                  width, height = 1080, 1920
+
+              return ModeSpec(
+                  mode=norm_mode,
+                  min_sec=min_s,
+                  max_sec=max_s,
+                  target_sec=chosen_target,
+                  orientation=norm_orient,
+                  width=width,
+                  height=height,
+              )
+
+
+          def assemble_final_video(
+              clips: list[str | Path],
+              out_path: str | Path,
+              mode: str = "story",
+              orientation: str | None = None,
+              target_sec: int | None = None,
+              audio_mp3: str | Path | None = None,
+              fps: int = 30,
+          ) -> dict[str, Any]:
+              spec = resolve_mode_spec(mode=mode, orientation=orientation, target_sec=target_sec)
+              final_path = concat_videos_safe(
+                  clip_paths=clips,
+                  out_path=out_path,
+                  width=spec.width,
+                  height=spec.height,
+                  fps=fps,
+                  audio_mp3=audio_mp3,
+              )
+              return {
+                  "output": str(final_path),
+                  "mode": spec.mode,
+                  "orientation": spec.orientation,
+                  "target_sec": spec.target_sec,
+                  "duration_sec": probe_duration(final_path),
+              }
+          ''')
+          write_file_safe("engine12/pipeline_worker9.py", pipeline_worker_code)
+
+          # 10. Audit all files & syntax-check all Python files
           for p in root.rglob("*"):
               if any(part in ignore_dirs for part in p.parts):
                   continue
