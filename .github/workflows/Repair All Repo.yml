@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       strict_online:
-        description: "Require live online modules/APIs and remove offline fallback stubs"
+        description: "Enforce online-only pipeline and remove offline fallbacks"
         required: false
         default: "true"
         type: choice
@@ -23,7 +23,7 @@ permissions:
   contents: write
 
 jobs:
-  repair-repo-online:
+  repair-repo:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -33,22 +33,23 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-          cache: "pip"
 
       - name: Install system tools (ffmpeg & Noto fonts)
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ffmpeg fonts-noto fonts-noto-cjk fonts-noto-extra
 
-      - name: Install Python dependencies
+      - name: Install Python dependencies if present
         run: |
           python -m pip install --upgrade pip
           if [ -f requirements.txt ]; then
             pip install -r requirements.txt
+          elif [ -f pyproject.toml ]; then
+            pip install .
           fi
           pip install pillow edge-tts requests aiohttp httpx
 
-      - name: Remove tracked bytecode and update .gitignore
+      - name: Clean tracked bytecode and update .gitignore
         run: |
           find . -type d -name "__pycache__" -exec git rm -r --cached --ignore-unmatch {} + 2>/dev/null || true
           find . -type d -name "__pycache__" -exec rm -rf {} + 2>/dev/null || true
@@ -58,14 +59,14 @@ jobs:
             grep -qxF "$rule" .gitignore || echo "$rule" >> .gitignore
           done
 
-      - name: Ensure history and output directories exist
+      - name: Ensure required state directories and history file
         run: |
           mkdir -p engine12/state12.1 output assets/fonts
           if [ ! -f engine12/state12.1/used_history1.json ]; then
             echo '{"used_ids": [], "used_hashes": [], "entries": []}' > engine12/state12.1/used_history1.json
           fi
 
-      - name: Verify syntax and wire 100% online pipeline (no offline fallback)
+      - name: Verify syntax and wire online pipeline helpers
         env:
           STRICT_ONLINE: ${{ inputs.strict_online }}
         run: |
@@ -78,24 +79,23 @@ jobs:
           skip_dirs = {".git", ".github", "_unused_archive", "__pycache__"}
           strict_online = os.environ.get("STRICT_ONLINE", "true").lower() == "true"
 
-          # 1. Check Python syntax across active repo files
-          syntax_errors = []
+          broken_files = []
           for py_file in root.rglob("*.py"):
               if any(part in skip_dirs for part in py_file.parts):
                   continue
               try:
-                  ast.parse(py_file.read_text(encoding="utf-8", errors="replace"), filename=str(py_file))
+                  source = py_file.read_text(encoding="utf-8", errors="replace")
+                  ast.parse(source, filename=str(py_file))
               except SyntaxError as exc:
-                  syntax_errors.append((str(py_file), str(exc)))
+                  broken_files.append((str(py_file), str(exc)))
 
-          if syntax_errors:
-              for path, err in syntax_errors:
+          if broken_files:
+              for path, err in broken_files:
                   print(f"SYNTAX ERROR in {path}: {err}")
               raise SystemExit(1)
 
-          # 2. Write live online orchestrator (zero offline content/dummy clip fallback)
-          online_runner = root / "engine12" / "online_pipeline.py"
-          online_runner.write_text('''"""Strict online pipeline for Sawaj Studio (no offline fallback)."""
+          bridge_path = root / "engine12" / "online_pipeline.py"
+          bridge_code = '''"""Online pipeline orchestrator for Sawaj Studio."""
           from __future__ import annotations
 
           import importlib
@@ -108,7 +108,7 @@ jobs:
 
 
           class OnlinePipelineError(RuntimeError):
-              """Raised when a required online module or live provider call fails."""
+              """Raised when a required online module or live call fails."""
 
 
           def load_history() -> Dict[str, Any]:
@@ -215,9 +215,9 @@ jobs:
                   "media": media_assets,
                   "strict_online": True,
               }
-          ''', encoding="utf-8")
+          '''
+          bridge_path.write_text(bridge_code, encoding="utf-8")
 
-          # 3. Point engine12/mode_runner_helper.py to run_online_mode
           helper_path = root / "engine12" / "mode_runner_helper.py"
           if helper_path.exists():
               helper_text = helper_path.read_text(encoding="utf-8", errors="replace")
@@ -237,14 +237,14 @@ jobs:
           print(f"Repair complete. strict_online={strict_online}")
           PY
 
-      - name: Commit repository repairs
+      - name: Commit repairs if changes exist
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
           if ! git diff --staged --quiet; then
-            git commit -m "fix: enforce online-only pipeline and clean repo artifacts"
+            git commit -m "chore: repair repo structure, history state, and online pipeline wiring"
             git push
           else
-            echo "No changes to commit."
+            echo "No repository changes needed."
           fi
