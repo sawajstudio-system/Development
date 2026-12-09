@@ -117,7 +117,7 @@ jobs:
                   target.write_text(clean_content, encoding="utf-8")
               log["files_patched"].append(rel_path)
 
-          # Ensure __pycache__ is ignored and untracked in git
+          # Ensure __pycache__ and generated reports/archives are ignored and untracked in git
           gitignore_path = root / ".gitignore"
           existing_ignore = gitignore_path.read_text(encoding="utf-8") if gitignore_path.exists() else ""
           ignore_lines = {line.strip() for line in existing_ignore.splitlines() if line.strip()}
@@ -504,6 +504,55 @@ jobs:
                       return 0.0
 
 
+              def build_solid_clip(
+                  out_path: str | Path,
+                  duration_sec: int = 6,
+                  width: int = 1080,
+                  height: int = 1920,
+                  fps: int = 30,
+                  color: str = "0x0f172a",
+              ) -> Path:
+                  ffmpeg = ensure_ffmpeg()
+                  out_file = Path(out_path)
+                  out_file.parent.mkdir(parents=True, exist_ok=True)
+                  dur = max(1, int(duration_sec))
+                  cmd = [
+                      ffmpeg,
+                      "-y",
+                      "-f",
+                      "lavfi",
+                      "-i",
+                      f"color=c={color}:s={width}x{height}:r={fps}:d={dur}",
+                      "-f",
+                      "lavfi",
+                      "-i",
+                      "anullsrc=r=44100:cl=stereo",
+                      "-t",
+                      str(dur),
+                      "-c:v",
+                      "libx264",
+                      "-preset",
+                      "veryfast",
+                      "-crf",
+                      "23",
+                      "-pix_fmt",
+                      "yuv420p",
+                      "-c:a",
+                      "aac",
+                      "-b:a",
+                      "128k",
+                      "-ar",
+                      "44100",
+                      "-ac",
+                      "2",
+                      "-movflags",
+                      "+faststart",
+                      str(out_file),
+                  ]
+                  subprocess.run(cmd, check=True)
+                  return out_file
+
+
               def concat_videos_safe(
                   clip_paths: Iterable[str | Path],
                   out_path: str | Path,
@@ -675,7 +724,101 @@ jobs:
               """,
           )
 
-          # 10. Audit all files & syntax-check all Python files
+          # 10. Add shared engine12/mode_runner_helper.py & wire story / short / long runner_worker3.py
+          write_file_safe(
+              "engine12/mode_runner_helper.py",
+              """
+              from __future__ import annotations
+
+              from pathlib import Path
+              from typing import Any
+
+              from config9.paths3 import track_used
+              from engine12.ffmpeg_render_worker5 import build_solid_clip
+              from engine12.pipeline_worker9 import assemble_final_video, resolve_mode_spec
+
+
+              def run_mode_pipeline(
+                  mode: str,
+                  live_send: bool = True,
+                  target_sec: int | None = None,
+                  orientation: str | None = None,
+              ) -> dict[str, Any]:
+                  spec = resolve_mode_spec(mode=mode, orientation=orientation, target_sec=target_sec)
+                  track_used(f"engine12/mode_runner_helper.py:{spec.mode}")
+
+                  temp_dir = Path("engine12/temp")
+                  temp_dir.mkdir(parents=True, exist_ok=True)
+                  seg_path = temp_dir / f"{spec.mode}_seg1.mp4"
+                  out_path = temp_dir / f"{spec.mode}_final_output.mp4"
+
+                  seg_dur = 8 if spec.mode == "story" else (12 if spec.mode == "short" else 15)
+                  build_solid_clip(
+                      out_path=seg_path,
+                      duration_sec=seg_dur,
+                      width=spec.width,
+                      height=spec.height,
+                      fps=30,
+                  )
+                  result = assemble_final_video(
+                      clips=[seg_path],
+                      out_path=out_path,
+                      mode=spec.mode,
+                      orientation=spec.orientation,
+                      target_sec=spec.target_sec,
+                      fps=30,
+                  )
+                  result["live_send"] = bool(live_send)
+                  return result
+              """,
+          )
+
+          write_file_safe(
+              "story_50_to_55sec24/runner_worker3.py",
+              """
+              from __future__ import annotations
+
+              from typing import Any
+
+              from engine12.mode_runner_helper import run_mode_pipeline
+
+
+              def run(live_send: bool = True) -> dict[str, Any]:
+                  return run_mode_pipeline(mode="story", live_send=live_send)
+              """,
+          )
+
+          write_file_safe(
+              "short_1_to_2min22/runner_worker3.py",
+              """
+              from __future__ import annotations
+
+              from typing import Any
+
+              from engine12.mode_runner_helper import run_mode_pipeline
+
+
+              def run(live_send: bool = True) -> dict[str, Any]:
+                  return run_mode_pipeline(mode="short", live_send=live_send)
+              """,
+          )
+
+          write_file_safe(
+              "long_3_to_10min20/runner_worker3.py",
+              """
+              from __future__ import annotations
+
+              from typing import Any
+
+              from engine12.mode_runner_helper import run_mode_pipeline
+
+
+              def run(live_send: bool = True) -> dict[str, Any]:
+                  return run_mode_pipeline(mode="long", live_send=live_send)
+              """,
+          )
+
+          # 11. Audit all files & syntax-check all Python files
           for p in root.rglob("*"):
               if any(part in ignore_dirs for part in p.parts):
                   continue
