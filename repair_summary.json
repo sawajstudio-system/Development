@@ -1,47 +1,24 @@
 {
   "applied": true,
-  "init_files_created": [
-    "config9/__init__.py",
-    "islamic_data18/__init__.py",
-    "ai_text6/__init__.py",
-    "tts_voice25/__init__.py",
-    "stock_media23/__init__.py",
-    "video_main26/__init__.py",
-    "intro_3_to_5sec17/__init__.py",
-    "outro_3_to_5sec21/__init__.py",
-    "cta_3_to_5sec10/__init__.py",
-    "engine12/__init__.py",
-    "gdrive_upload15/__init__.py",
-    "story_50_to_55sec24/__init__.py",
-    "short_1_to_2min22/__init__.py",
-    "long_3_to_10min20/__init__.py"
-  ],
-  "scaffold_archived": [
-    "01_shared_core",
-    "02_shared_media_assets",
-    "03_islamic_data",
-    "04_ai_script",
-    "05_languages",
-    "06_tts_voice",
-    "07_stock_media",
-    "08_visual_cards",
-    "09_render_engine",
-    "10_gdrive_sync",
-    "11_error_monitor",
-    "12_mode_story",
-    "13_mode_short",
-    "14_mode_long",
-    "15_cli_entrypoint"
-  ],
+  "init_files_created": [],
+  "scaffold_archived": [],
   "files_patched": [
-    "tts_voice25/edge_tts_fetching2.py",
-    "stock_media23/pollinations_fetching8.py",
-    "engine12/ffmpeg_render_worker5.py"
+    "stock_media23/pexels_video_fetching5.py",
+    "stock_media23/pixabay_video_fetching7.py",
+    "engine12/pipeline_worker9.py"
   ],
   "syntax_errors": [
     {
       "file": "tts_voice25/edge_tts_fetching2.py",
       "error": "Sorry: IndentationError: unindent does not match any outer indentation level (edge_tts_fetching2.py, line 35)"
+    },
+    {
+      "file": "stock_media23/pexels_video_fetching5.py",
+      "error": "Sorry: IndentationError: unindent does not match any outer indentation level (pexels_video_fetching5.py, line 17)"
+    },
+    {
+      "file": "stock_media23/pixabay_video_fetching7.py",
+      "error": "Sorry: IndentationError: unindent does not match any outer indentation level (pixabay_video_fetching7.py, line 17)"
     },
     {
       "file": "stock_media23/pollinations_fetching8.py",
@@ -52,5 +29,5 @@
       "error": "Sorry: IndentationError: unindent does not match any outer indentation level (ffmpeg_render_worker5.py, line 74)"
     }
   ],
-  "total_files_audited": 135
+  "total_files_audited": 137
 }
