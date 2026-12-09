@@ -13,15 +13,17 @@ jobs:
       - name: "📥 Checkout Repository"
         uses: actions/checkout@v4
 
-      - name: "🔤 Download All Free Premium Fonts"
+      - name: "🔤 Download All Free Premium Fonts (Fixed URLs)"
         run: |
           mkdir -p fonts
           echo "Downloading Fonts..."
-          wget -q -O fonts/NotoSansDevanagari-Bold.ttf "https://github.com/googlefonts/noto-fonts/raw/main/hinted/ttf/NotoSansDevanagari/NotoSansDevanagari-Bold.ttf"
-          wget -q -O fonts/Montserrat-Bold.ttf "https://github.com/google/fonts/raw/main/ofl/montserrat/Montserrat-Bold.ttf"
-          wget -q -O fonts/NotoNaskhArabic-Bold.ttf "https://github.com/googlefonts/noto-fonts/raw/main/hinted/ttf/NotoNaskhArabic/NotoNaskhArabic-Bold.ttf"
-          wget -q -O fonts/NotoSansArabic-Bold.ttf "https://github.com/googlefonts/noto-fonts/raw/main/hinted/ttf/NotoSansArabic/NotoSansArabic-Bold.ttf"
-          wget -q -O fonts/NotoSans-Bold.ttf "https://github.com/googlefonts/noto-fonts/raw/main/hinted/ttf/NotoSans/NotoSans-Bold.ttf"
+          
+          # सही और स्थिर URL का उपयोग (raw.githubusercontent.com)
+          curl -L -f -o fonts/NotoSansDevanagari-Bold.ttf "https://raw.githubusercontent.com/googlefonts/noto-fonts/main/hinted/ttf/NotoSansDevanagari/NotoSansDevanagari-Bold.ttf"
+          curl -L -f -o fonts/Montserrat-Bold.ttf "https://raw.githubusercontent.com/google/fonts/main/ofl/montserrat/Montserrat-Bold.ttf"
+          curl -L -f -o fonts/NotoNaskhArabic-Bold.ttf "https://raw.githubusercontent.com/googlefonts/noto-fonts/main/hinted/ttf/NotoNaskhArabic/NotoNaskhArabic-Bold.ttf"
+          curl -L -f -o fonts/NotoSansArabic-Bold.ttf "https://raw.githubusercontent.com/googlefonts/noto-fonts/main/hinted/ttf/NotoSansArabic/NotoSansArabic-Bold.ttf"
+          curl -L -f -o fonts/NotoSans-Bold.ttf "https://raw.githubusercontent.com/googlefonts/noto-fonts/main/hinted/ttf/NotoSans/NotoSans-Bold.ttf"
 
       - name: "🛠️ Create Premium Dynamic Pipeline"
         run: |
@@ -105,7 +107,7 @@ jobs:
                   if num_segs == 0: return str(ass_path)
                   
                   time_per_seg = audio_duration / num_segs
-                  start_time = 3.0 # Intro 3 seconds
+                  start_time = 3.0
                   
                   for seg in segments:
                       end_time = start_time + time_per_seg
