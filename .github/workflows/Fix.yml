@@ -13,19 +13,17 @@ jobs:
       - name: "📥 Checkout Repository"
         uses: actions/checkout@v4
 
-      - name: "🔤 Download All Free Premium Fonts (Fixed URLs)"
+      - name: "🔤 Download All Free Premium Fonts (Permanent)"
         run: |
           mkdir -p fonts
           echo "Downloading Fonts..."
-          
-          # 100% Verified Static Font Links
-          curl -L -f -o fonts/NotoSansDevanagari-Bold.ttf "https://github.com/google/fonts/raw/main/ofl/notosansdevanagari/static/NotoSansDevanagari-Bold.ttf"
-          curl -L -f -o fonts/Montserrat-Bold.ttf "https://raw.githubusercontent.com/JulietaUla/Montserrat/master/fonts/ttf/Montserrat-Bold.ttf"
-          curl -L -f -o fonts/NotoNaskhArabic-Bold.ttf "https://github.com/notofonts/notofonts.github.io/raw/main/fonts/NotoNaskhArabic/hinted/ttf/NotoNaskhArabic-Bold.ttf"
-          curl -L -f -o fonts/NotoSansArabic-Bold.ttf "https://github.com/notofonts/notofonts.github.io/raw/main/fonts/NotoSansArabic/hinted/ttf/NotoSansArabic-Bold.ttf"
+          # 100% working URLs
+          curl -L -f -o fonts/NotoSansDevanagari-Bold.ttf "https://github.com/google/fonts/raw/main/ofl/notosansdevanagari/NotoSansDevanagari%5Bwdth,wght%5D.ttf"
+          curl -L -f -o fonts/NotoNaskhArabic-Bold.ttf "https://github.com/google/fonts/raw/main/ofl/notonaskharabic/NotoNaskhArabic%5Bwght%5D.ttf"
+          curl -L -f -o fonts/Montserrat-Bold.ttf "https://github.com/google/fonts/raw/main/ofl/montserrat/Montserrat%5Bwght%5D.ttf"
           curl -L -f -o fonts/NotoSans-Bold.ttf "https://github.com/google/fonts/raw/main/ofl/notosans/NotoSans%5Bwdth,wght%5D.ttf"
 
-      - name: "🛠️ Create Premium Dynamic Pipeline"
+      - name: "🛠️ Create Ultimate Production Pipeline (With Fallbacks)"
         run: |
           cat << 'EOF' > engine12/production_pipeline.py
           import os
@@ -41,6 +39,7 @@ jobs:
           from gdrive_upload15.gdrive_upload_worker5 import upload_to_gdrive
           from engine12.ffmpeg_render_worker5 import probe_duration
 
+          # TTS: ElevenLabs -> Edge TTS Fallback
           def generate_premium_voice(text):
               out_path = TEMP_DIR / "voiceover.mp3"
               el_key = os.getenv("ELEVENLABS_API_KEY")
@@ -48,6 +47,7 @@ jobs:
               
               if el_key:
                   try:
+                      print("Trying ElevenLabs...")
                       url = f"https://api.elevenlabs.io/v1/text-to-speech/{el_voice}"
                       headers = {"Accept": "audio/mpeg", "Content-Type": "application/json", "xi-api-key": el_key}
                       data = {"text": text, "model_id": "eleven_multilingual_v2"}
@@ -55,6 +55,8 @@ jobs:
                       if res.status_code == 200:
                           out_path.write_bytes(res.content)
                           return str(out_path)
+                      else:
+                          print("ElevenLabs failed:", res.text)
                   except Exception as e:
                       print("ElevenLabs Error:", e)
 
@@ -65,23 +67,50 @@ jobs:
               asyncio.run(_synth())
               return str(out_path)
 
+          # Media: Pexels -> Pixabay Fallback
           def fetch_premium_stock_video():
               out_path = TEMP_DIR / "stock_video.mp4"
-              api_key = os.getenv("PEXELS_API_KEY")
-              headers = {"Authorization": api_key}
-              url = "https://api.pexels.com/videos/search?query=mosque+islamic+architecture&orientation=portrait&per_page=3"
-              resp = requests.get(url, headers=headers, timeout=30)
-              if resp.status_code == 200:
-                  videos = resp.json().get("videos", [])
-                  for vid in videos:
-                      for vfile in vid.get("video_files", []):
-                          if vfile.get("width", 0) >= 1080:
-                              v_resp = requests.get(vfile["link"], stream=True)
-                              with open(out_path, 'wb') as f:
-                                  for chunk in v_resp.iter_content(chunk_size=1024*1024):
-                                      f.write(chunk)
-                              return str(out_path)
-              raise RuntimeError("Pexels stock video failed.")
+              
+              # Try Pexels
+              px_key = os.getenv("PEXELS_API_KEY")
+              if px_key:
+                  try:
+                      print("Trying Pexels...")
+                      headers = {"Authorization": px_key}
+                      url = "https://api.pexels.com/videos/search?query=mosque+islamic&orientation=portrait&per_page=3"
+                      resp = requests.get(url, headers=headers, timeout=30)
+                      if resp.status_code == 200:
+                          for vid in resp.json().get("videos", []):
+                              for vfile in vid.get("video_files", []):
+                                  if vfile.get("width", 0) >= 1080:
+                                      v_resp = requests.get(vfile["link"], stream=True)
+                                      with open(out_path, 'wb') as f:
+                                          for chunk in v_resp.iter_content(chunk_size=1024*1024):
+                                              f.write(chunk)
+                                      return str(out_path)
+                  except Exception as e:
+                      print("Pexels Error:", e)
+
+              # Fallback to Pixabay
+              pb_key = os.getenv("PIXABAY_API_KEY")
+              if pb_key:
+                  try:
+                      print("Falling back to Pixabay...")
+                      url = f"https://pixabay.com/api/videos/?key={pb_key}&q=mosque+islamic&video_type=film&per_page=3"
+                      resp = requests.get(url, timeout=30)
+                      if resp.status_code == 200:
+                          for hit in resp.json().get("hits", []):
+                              vfile = hit.get("videos", {}).get("large")
+                              if vfile and vfile.get("url"):
+                                  v_resp = requests.get(vfile["url"], stream=True)
+                                  with open(out_path, 'wb') as f:
+                                      for chunk in v_resp.iter_content(chunk_size=1024*1024):
+                                          f.write(chunk)
+                                  return str(out_path)
+                  except Exception as e:
+                      print("Pixabay Error:", e)
+
+              raise RuntimeError("All stock video sources failed.")
 
           def create_image_card(title, subtitle, filename):
               img = Image.new("RGB", (1080, 1920), (15, 23, 42))
@@ -107,7 +136,7 @@ jobs:
                   if num_segs == 0: return str(ass_path)
                   
                   time_per_seg = audio_duration / num_segs
-                  start_time = 3.0
+                  start_time = 3.0 # Intro 3s
                   
                   for seg in segments:
                       end_time = start_time + time_per_seg
@@ -127,22 +156,29 @@ jobs:
           def run_production(mode="story"):
               TEMP_DIR.mkdir(parents=True, exist_ok=True)
               
+              print("--- 1. Fetching Data ---")
               content = fetch_daily_islamic_content(set())
+              
+              print("--- 2. AI Script ---")
               script = generate_script_bundle(content, mode)
               segs = script.get("segments", [])[:3]
               
+              print("--- 3. Premium Voice ---")
               voice_path = generate_premium_voice(script.get("hindi_narration", ""))
               audio_dur = probe_duration(voice_path)
               if audio_dur < 5: audio_dur = 15.0
               
+              print("--- 4. Stock Video ---")
               stock_vid = fetch_premium_stock_video()
               
+              print("--- 5. Visual Cards & Overlays ---")
               intro_img = create_image_card("Sawaj Studio", "Daily Islamic Wisdom", "intro.jpg")
               outro_img = create_image_card("JazakAllah Khair", "Share this video", "outro.jpg")
               cta_img = create_image_card("Subscribe Now", "@SawajStudio", "cta.jpg")
               
               ass_file = create_dynamic_ass(segs, audio_dur)
               
+              print("--- 6. Rendering Final Video ---")
               final_out = TEMP_DIR / f"{mode}_final_output.mp4"
               
               cmd = [
@@ -163,10 +199,11 @@ jobs:
               ]
               subprocess.run(cmd, check=True)
               
+              print("--- 7. GDrive Upload ---")
               try:
                   upload_to_gdrive(str(final_out), mode)
-              except Exception:
-                  pass
+              except Exception as e:
+                  print("GDrive Upload Error:", e)
               return str(final_out)
           EOF
 
@@ -175,5 +212,5 @@ jobs:
           git config user.name "Sawaj Studio Bot"
           git config user.email "bot@users.noreply.github.com"
           git add fonts/ engine12/production_pipeline.py
-          git commit -m "feat: Added permanent fonts and fixed yaml syntax for dynamic text" || echo "No changes"
+          git commit -m "feat: Added permanent fonts and fallback pipeline" || echo "No changes"
           git push
