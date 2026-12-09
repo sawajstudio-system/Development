@@ -52,12 +52,19 @@ def download_bgm():
     bgm_url = "https://cdn.pixabay.com/download/audio/2022/03/15/audio_c8c8a73467.mp3" 
     out_path = TEMP_DIR / "bgm.mp3"
     try:
-        r = requests.get(bgm_url, stream=True, timeout=30)
+        headers = {'User-Agent': 'Mozilla/5.0'}
+        r = requests.get(bgm_url, headers=headers, stream=True, timeout=30)
+        r.raise_for_status()
         with open(out_path, 'wb') as f:
             for chunk in r.iter_content(chunk_size=1024*1024):
                 f.write(chunk)
+        if os.path.getsize(out_path) < 10000:
+            raise Exception("File too small")
         return str(out_path)
-    except Exception: return None
+    except Exception as e:
+        print(f"⚠️ BGM download failed: {e}. Creating silent audio instead.")
+        subprocess.run(["ffmpeg", "-y", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo", "-t", "10", "-q:a", "9", "-acodec", "libmp3lame", str(out_path)], check=True)
+        return str(out_path)
 
 def fetch_premium_stock_video():
     out_path = TEMP_DIR / "stock_video.mp4"
@@ -118,7 +125,7 @@ def create_dynamic_ass(segments, audio_duration):
         if num_segs == 0: return str(ass_path)
         
         time_per_seg = audio_duration / num_segs
-        start_time = 3.0 # Starts after Intro
+        start_time = 3.0 
         
         for i, seg in enumerate(segments):
             end_time = start_time + time_per_seg
@@ -157,7 +164,6 @@ def run_production(mode="story"):
     ass_file = create_dynamic_ass(segs, audio_dur)
     final_out = TEMP_DIR / f"{mode}_final_output.mp4"
     
-    # --- THE FIX IS HERE: fps=30, setsar=1 for ALL videos ---
     cmd = [
         "ffmpeg", "-y",
         "-loop", "1", "-t", "3", "-i", intro_img,
@@ -167,13 +173,11 @@ def run_production(mode="story"):
         "-i", voice_path,
         "-stream_loop", "-1", "-i", bgm_path,
         "-filter_complex",
-        # Force all videos to 30fps & setsar=1 so concat doesn't fail
         f"[1:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30,setsar=1,eq=contrast=1.1:saturation=1.2,trim=duration={audio_dur},subtitles={ass_file}:fontsdir=fonts[main_text];"
         "[0:v]scale=1080:1920,fps=30,setsar=1,fade=t=in:st=0:d=1,fade=t=out:st=2:d=1[intro];"
         "[2:v]scale=1080:1920,fps=30,setsar=1,fade=t=in:st=0:d=1,fade=t=out:st=2:d=1[outro];"
         "[3:v]scale=1080:1920,fps=30,setsar=1,fade=t=in:st=0:d=1,fade=t=out:st=2:d=1[cta];"
         "[intro][main_text][outro][cta]concat=n=4:v=1:a=0[v];"
-        # Delay the voice by 3 seconds so it starts AFTER the intro
         "[4:a]adelay=3000|3000[voice];"
         "[5:a]volume=0.15[bgm];"
         "[voice][bgm]amix=inputs=2:duration=longest[aout]",
