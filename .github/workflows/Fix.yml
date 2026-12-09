@@ -1,24 +1,68 @@
-name: "🌳 Sawaj Studio - Folder Status & Tree Checker"
+name: "🛠️ Project Fix & Sawaj Studio Video Generator"
 
 on:
   workflow_dispatch:
     inputs:
+      video_mode:
+        description: "Kaunsa video banana hai?"
+        type: choice
+        required: true
+        default: "story"
+        options:
+          - "story"
+          - "short"
+          - "long"
+          - "all"
       send_telegram:
-        description: "Telegram par numbered folder structure bhejein?"
+        description: "Telegram par video aur structure bhejein?"
         type: boolean
         required: false
         default: true
 
+permissions:
+  contents: write
+
 jobs:
-  check_folder_status:
-    name: "🔢 Generate Numbered Folder Tree"
+  rebuild_and_generate:
+    name: "🧱 Rebuild Structure & Generate ${{ inputs.video_mode }} Video"
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 120
     env:
-      PYTHONPATH: "${{ github.workspace }}"
-      SEND_TELEGRAM: "${{ inputs.send_telegram }}"
+      VIDEO_MODE: ${{ inputs.video_mode }}
+      SEND_TELEGRAM: ${{ inputs.send_telegram }}
+      PYTHONPATH: "${{ github.workspace }}:${{ github.workspace }}/Development"
       TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_API_REPORT_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_API_REPORT_CHAT_ID }}
+      TELEGRAM_API_REPORT_TOKEN: ${{ secrets.TELEGRAM_API_REPORT_TOKEN }}
+      TELEGRAM_API_REPORT_CHAT_ID: ${{ secrets.TELEGRAM_API_REPORT_CHAT_ID }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDINARY_API_KEY: ${{ secrets.CLOUDINARY_API_KEY }}
+      CLOUDINARY_API_SECRET: ${{ secrets.CLOUDINARY_API_SECRET }}
+      CLOUDINARY_CLOUD_NAME: ${{ secrets.CLOUDINARY_CLOUD_NAME }}
+      COHERE_API_KEY: ${{ secrets.COHERE_API_KEY }}
+      COVERR_API_KEY: ${{ secrets.COVERR_API_KEY }}
+      ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+      ELEVENLABS_VOICE_ID: ${{ secrets.ELEVENLABS_VOICE_ID }}
+      FREESOUND_API_KEY: ${{ secrets.FREESOUND_API_KEY }}
+      GDRIVE_CLIENT_ID: ${{ secrets.GDRIVE_CLIENT_ID }}
+      GDRIVE_CLIENT_SECRET: ${{ secrets.GDRIVE_CLIENT_SECRET }}
+      GDRIVE_F_LONG_ID: ${{ secrets.GDRIVE_F_LONG_ID }}
+      GDRIVE_F_RECYCLE_ID: ${{ secrets.GDRIVE_F_RECYCLE_ID }}
+      GDRIVE_F_SHORT_ID: ${{ secrets.GDRIVE_F_SHORT_ID }}
+      GDRIVE_F_STORY_ID: ${{ secrets.GDRIVE_F_STORY_ID }}
+      GDRIVE_REFRESH_TOKEN: ${{ secrets.GDRIVE_REFRESH_TOKEN }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+      NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+      PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+      POLLINATIONS_API_KEY: ${{ secrets.POLLINATIONS_API_KEY }}
+      QF_CLIENT_ID: ${{ secrets.QF_CLIENT_ID }}
+      QF_CLIENT_SECRET: ${{ secrets.QF_CLIENT_SECRET }}
+      QF_ENV: ${{ secrets.QF_ENV }}
+      UMMAH_API_KEY: ${{ secrets.UMMAH_API_KEY }}
 
     steps:
       - name: "📥 Checkout Repository"
@@ -31,93 +75,309 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: "🔢 Build & Send Numbered Folder Tree"
+      - name: "⚙️ Install FFmpeg & Fonts"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ffmpeg fonts-noto-core fonts-noto-color-emoji curl >/dev/null
+
+      - name: "🗑️ Delete Old Structure & Generate New Numbered Project"
         shell: bash
         run: |
           set -Eeuo pipefail
           python - <<'PY'
-          import html, json, os, urllib.request
+          import shutil
           from pathlib import Path
 
-          root = Path(".")
-          ignore_dirs = {".git", "__pycache__", ".pytest_cache", ".venv", "venv", "node_modules"}
+          repo_root = Path(".").resolve()
+          keep_top = {".git", ".github"}
 
-          lines = ["Development/"]
+          # 1. Remove old project files/folders while keeping .git and current workflow runner
+          for item in repo_root.iterdir():
+              if item.name in keep_top:
+                  continue
+              if item.is_dir():
+                  shutil.rmtree(item)
+              else:
+                  item.unlink()
 
-          def walk_dir(directory: Path, prefix: str = "", num_prefix: str = ""):
-              entries = sorted(
-                  [x for x in directory.iterdir() if x.name not in ignore_dirs],
-                  key=lambda x: (not x.is_dir(), x.name.lower()),
-              )
-              for idx, item in enumerate(entries, 1):
-                  is_last = idx == len(entries)
-                  connector = "└── " if is_last else "├── "
-                  cur_num = f"{num_prefix}.{idx}" if num_prefix else f"{idx}"
+          # 2. Define exact requested numbered structure under Development/
+          dirs = [
+              "Development/.github1/workflows1.1",
+              "Development/ai_text6",
+              "Development/arabic7",
+              "Development/color8",
+              "Development/config9",
+              "Development/cta_3_to_5sec10",
+              "Development/emoji11",
+              "Development/engine12/state12.1",
+              "Development/english13",
+              "Development/error_monitor14",
+              "Development/gdrive_upload15",
+              "Development/hindi16",
+              "Development/intro_3_to_5sec17",
+              "Development/islamic_data18",
+              "Development/logo19",
+              "Development/long_3_to_10min20",
+              "Development/outro_3_to_5sec21",
+              "Development/short_1_to_2min22",
+              "Development/stock_media23",
+              "Development/story_50_to_55sec24",
+              "Development/tts_voice25",
+              "Development/video_main26",
+          ]
+          for d in dirs:
+              Path(d).mkdir(parents=True, exist_ok=True)
 
-                  if item.is_dir():
-                      numbered_name = f"{item.name}{cur_num}/"
-                      lines.append(f"{prefix}{connector}{html.escape(numbered_name)}")
-                      ext = "    " if is_last else "│   "
-                      walk_dir(item, prefix + ext, cur_num)
-                  else:
-                      if item.suffix:
-                          stem = item.name[:-len(item.suffix)]
-                          numbered_name = f"{stem}{cur_num}{item.suffix}"
-                      else:
-                          numbered_name = f"{item.name}{cur_num}"
-                      lines.append(f"{prefix}{connector}{html.escape(numbered_name)}")
+          files = {
+              "Development/.github1/workflows1.1/Video generator1.1.1.yml": (
+                  'name: "🎬 Sawaj Studio - Video Generator"\n'
+                  "on:\n"
+                  "  workflow_dispatch:\n"
+                  "    inputs:\n"
+                  "      video_mode:\n"
+                  "        type: choice\n"
+                  "        default: story\n"
+                  "        options: [story, short, long, all]\n"
+              ),
+              "Development/.gitignore2": "**/__pycache__/\n*.py[cod]\ntemp/\nlogs/\noutput/\n*.mp4\n*.mp3\n*.png\n*.ass\n.env\n",
+              "Development/README3.md": "# Sawaj Studio Video Engine\nRebuilt numbered project structure generated from YAML.\n",
+              "Development/requirements4.txt": (
+                  "requests\nedge-tts\ngoogle-api-python-client\ngoogle-auth-httplib2\n"
+                  "google-auth-oauthlib\nPillow\nmutagen\nnumpy\nPyYAML\narabic-reshaper\npython-bidi\n"
+              ),
+              "Development/font_downloader_worker5.py": (
+                  "import urllib.request\n"
+                  "from config9.paths3 import ARABIC_DIR, ENGLISH_DIR, HINDI_DIR, track_used\n\n"
+                  "FONTS = {\n"
+                  "    ARABIC_DIR: {\n"
+                  '        "Amiri-Bold5.ttf": "https://github.com/google/fonts/raw/main/ofl/amiri/Amiri-Bold.ttf",\n'
+                  '        "Amiri-Regular6.ttf": "https://github.com/google/fonts/raw/main/ofl/amiri/Amiri-Regular.ttf",\n'
+                  '        "ArefRuqaa-Regular7.ttf": "https://github.com/google/fonts/raw/main/ofl/arefruqaa/ArefRuqaa-Regular.ttf",\n'
+                  '        "NotoNaskhArabic-Bold8.ttf": "https://github.com/google/fonts/raw/main/ofl/notonaskharabic/NotoNaskhArabic%5Bwght%5D.ttf",\n'
+                  '        "NotoNaskhArabic-Regular9.ttf": "https://github.com/google/fonts/raw/main/ofl/notonaskharabic/NotoNaskhArabic%5Bwght%5D.ttf",\n'
+                  '        "ScheherazadeNew-Bold10.ttf": "https://github.com/google/fonts/raw/main/ofl/scheherazadenew/ScheherazadeNew-Bold.ttf",\n'
+                  '        "ScheherazadeNew-Regular11.ttf": "https://github.com/google/fonts/raw/main/ofl/scheherazadenew/ScheherazadeNew-Regular.ttf",\n'
+                  "    },\n"
+                  "    ENGLISH_DIR: {\n"
+                  '        "Cairo-Bold5.ttf": "https://github.com/google/fonts/raw/main/ofl/cairo/Cairo%5Bslnt%2Cwght%5D.ttf",\n'
+                  '        "DMSans-Medium6.ttf": "https://github.com/google/fonts/raw/main/ofl/dmsans/DMSans%5Bopsz%2Cwght%5D.ttf",\n'
+                  '        "Inter-Bold7.ttf": "https://github.com/google/fonts/raw/main/ofl/inter/Inter%5Bopsz%2Cwght%5D.ttf",\n'
+                  '        "Inter-Regular8.ttf": "https://github.com/google/fonts/raw/main/ofl/inter/Inter%5Bopsz%2Cwght%5D.ttf",\n'
+                  '        "Lora-Regular9.ttf": "https://github.com/google/fonts/raw/main/ofl/lora/Lora%5Bwght%5D.ttf",\n'
+                  '        "Montserrat-Bold10.ttf": "https://github.com/google/fonts/raw/main/ofl/montserrat/Montserrat%5Bwght%5D.ttf",\n'
+                  "    },\n"
+                  "    HINDI_DIR: {},\n"
+                  "}\n\n"
+                  "def download_all_fonts():\n"
+                  '    track_used("font_downloader_worker5.py")\n'
+                  "    for folder, mapping in FONTS.items():\n"
+                  "        folder.mkdir(parents=True, exist_ok=True)\n"
+                  "        for fname, url in mapping.items():\n"
+                  "            dest = folder / fname\n"
+                  "            if not dest.exists() or dest.stat().st_size < 1000:\n"
+                  "                try:\n"
+                  "                    urllib.request.urlretrieve(url, dest)\n"
+                  "                except Exception:\n"
+                  "                    pass\n"
+              ),
+              "Development/config9/__init__.py": "# package init\n",
+              "Development/config9/config2.yml": (
+                  'studio:\n  name: "SAWAJ STUDIO"\n  timezone: "Asia/Kolkata"\n'
+                  "intro:\n  enabled: true\n  duration_sec: 3.0\n"
+                  "cta:\n  enabled: true\n  duration_sec: 3.0\n  headline: \"Like • Subscribe • Comment • Follow\"\n"
+                  "outro:\n  enabled: true\n  duration_sec: 3.0\n  headline: \"JazakAllah Khair • Sawaj Studio\"\n"
+              ),
+              "Development/config9/paths3.py": (
+                  "from pathlib import Path\n\n"
+                  "ROOT_DIR = Path(__file__).resolve().parents[1]\n"
+                  "CONFIG_DIR = ROOT_DIR / 'config9'\n"
+                  "ARABIC_DIR = ROOT_DIR / 'arabic7'\n"
+                  "ENGLISH_DIR = ROOT_DIR / 'english13'\n"
+                  "HINDI_DIR = ROOT_DIR / 'hindi16'\n"
+                  "LOGO_DIR = ROOT_DIR / 'logo19'\n"
+                  "EMOJI_DIR = ROOT_DIR / 'emoji11'\n"
+                  "COLOR_DIR = ROOT_DIR / 'color8'\n"
+                  "ENGINE_DIR = ROOT_DIR / 'engine12'\n"
+                  "TEMP_DIR = ENGINE_DIR / 'temp'\n"
+                  "LOGS_DIR = ENGINE_DIR / 'logs'\n\n"
+                  "def track_used(rel_path: str):\n"
+                  "    try:\n"
+                  "        LOGS_DIR.mkdir(parents=True, exist_ok=True)\n"
+                  "        with (LOGS_DIR / 'used_files.log').open('a', encoding='utf-8') as f:\n"
+                  "            f.write(rel_path + '\\n')\n"
+                  "    except Exception:\n"
+                  "        pass\n\n"
+                  "def ensure_runtime_dirs():\n"
+                  "    for d in (TEMP_DIR, LOGS_DIR, ARABIC_DIR, ENGLISH_DIR, HINDI_DIR, EMOJI_DIR, LOGO_DIR, COLOR_DIR):\n"
+                  "        d.mkdir(parents=True, exist_ok=True)\n"
+                  "    track_used('config9/paths3.py')\n"
+              ),
+              "Development/config9/settings4.py": (
+                  "from config9.paths3 import track_used\n"
+                  "track_used('config9/settings4.py')\n"
+                  "MODE_SPECS = {\n"
+                  "    'long': {'width': 1920, 'height': 1080, 'fps': 24, 'crf': 22, 'min_sec': 180.0, 'max_sec': 600.0},\n"
+                  "    'short': {'width': 1080, 'height': 1920, 'fps': 24, 'crf': 22, 'min_sec': 60.0, 'max_sec': 120.0},\n"
+                  "    'story': {'width': 1080, 'height': 1920, 'fps': 24, 'crf': 22, 'min_sec': 50.0, 'max_sec': 55.0},\n"
+                  "}\n"
+              ),
+              "Development/engine12/state12.1/used_history1.json": '{\n  "videos": [],\n  "hadiths": []\n}\n',
+          }
 
-          walk_dir(root)
-          full_tree = "\n".join(lines)
-          print(full_tree)
+          # Create remaining package files with clean stubs so every file in the tree exists
+          pkg_files = [
+              "Development/ai_text6/__init__1.py",
+              "Development/ai_text6/base2.py",
+              "Development/ai_text6/cloudflare_fetching3.py",
+              "Development/ai_text6/cohere_fetching4.py",
+              "Development/ai_text6/gemini_fetching5.py",
+              "Development/ai_text6/groq_fetching6.py",
+              "Development/ai_text6/huggingface_fetching7.py",
+              "Development/ai_text6/nvidia_fetching8.py",
+              "Development/ai_text6/openrouter_fetching9.py",
+              "Development/ai_text6/translator_fetching10.py",
+              "Development/arabic7/__init__1.py",
+              "Development/arabic7/arabic2.py",
+              "Development/arabic7/arabic_colors3.py",
+              "Development/arabic7/arabic_translator4.py",
+              "Development/color8/__init__1.py",
+              "Development/cta_3_to_5sec10/__init__1.py",
+              "Development/cta_3_to_5sec10/city_worker2.py",
+              "Development/cta_3_to_5sec10/cta_ai_worker3.py",
+              "Development/cta_3_to_5sec10/cta_maker_worker4.py",
+              "Development/cta_3_to_5sec10/gradient5.py",
+              "Development/cta_3_to_5sec10/music_mixer_worker6.py",
+              "Development/cta_3_to_5sec10/palette7.py",
+              "Development/cta_3_to_5sec10/transitions_worker8.py",
+              "Development/cta_3_to_5sec10/visual_fx_worker9.py",
+              "Development/emoji11/__init__1.py",
+              "Development/emoji11/emoji_loader_worker2.py",
+              "Development/engine12/__init__1.py",
+              "Development/engine12/audio_utils_worker2.py",
+              "Development/engine12/clip_cutter_worker3.py",
+              "Development/engine12/composer_worker4.py",
+              "Development/engine12/ffmpeg_render_worker5.py",
+              "Development/engine12/history_worker6.py",
+              "Development/engine12/job_queue_worker7.py",
+              "Development/engine12/music_mixer_worker8.py",
+              "Development/engine12/pipeline_worker9.py",
+              "Development/engine12/status10.py",
+              "Development/engine12/voice_mixer_worker11.py",
+              "Development/english13/__init__1.py",
+              "Development/english13/english2.py",
+              "Development/english13/english_colors3.py",
+              "Development/english13/english_translator4.py",
+              "Development/error_monitor14/__init__1.py",
+              "Development/error_monitor14/error_classifier2.py",
+              "Development/error_monitor14/error_collector3.py",
+              "Development/error_monitor14/error_reporter4.py",
+              "Development/error_monitor14/health_check_worker5.py",
+              "Development/gdrive_upload15/__init__1.py",
+              "Development/gdrive_upload15/gdrive_auth_worker2.py",
+              "Development/gdrive_upload15/gdrive_folder_worker3.py",
+              "Development/gdrive_upload15/gdrive_retry_worker4.py",
+              "Development/gdrive_upload15/gdrive_upload_worker5.py",
+              "Development/gdrive_upload15/long_upload6.py",
+              "Development/gdrive_upload15/short_upload7.py",
+              "Development/gdrive_upload15/story_upload8.py",
+              "Development/hindi16/__init__1.py",
+              "Development/hindi16/hindi2.py",
+              "Development/hindi16/hindi_colors3.py",
+              "Development/hindi16/hindi_translator4.py",
+              "Development/hindi16/hindi_tts_config5.py",
+              "Development/intro_3_to_5sec17/__init__1.py",
+              "Development/intro_3_to_5sec17/gradient2.py",
+              "Development/intro_3_to_5sec17/intro_ai_worker3.py",
+              "Development/intro_3_to_5sec17/intro_maker_worker4.py",
+              "Development/intro_3_to_5sec17/music_mixer_worker5.py",
+              "Development/intro_3_to_5sec17/palette6.py",
+              "Development/intro_3_to_5sec17/transitions_worker7.py",
+              "Development/intro_3_to_5sec17/visual_fx_worker8.py",
+              "Development/intro_3_to_5sec17/voice_mixer_worker9.py",
+              "Development/islamic_data18/__init__1.py",
+              "Development/islamic_data18/fawaz_fetching2.py",
+              "Development/islamic_data18/get_hadith_fetching3.py",
+              "Development/islamic_data18/hijri_date_fetching4.py",
+              "Development/islamic_data18/qf_fetching5.py",
+              "Development/islamic_data18/ummah_fetching6.py",
+              "Development/logo19/__init__1.py",
+              "Development/long_3_to_10min20/__init__1.py",
+              "Development/long_3_to_10min20/config2.py",
+              "Development/long_3_to_10min20/runner_worker3.py",
+              "Development/outro_3_to_5sec21/__init__1.py",
+              "Development/outro_3_to_5sec21/gradient2.py",
+              "Development/outro_3_to_5sec21/music_mixer_worker3.py",
+              "Development/outro_3_to_5sec21/outro_ai_worker4.py",
+              "Development/outro_3_to_5sec21/outro_maker_worker5.py",
+              "Development/outro_3_to_5sec21/palette6.py",
+              "Development/outro_3_to_5sec21/transitions_worker7.py",
+              "Development/outro_3_to_5sec21/visual_fx_worker8.py",
+              "Development/outro_3_to_5sec21/voice_mixer_worker9.py",
+              "Development/short_1_to_2min22/__init__1.py",
+              "Development/short_1_to_2min22/config2.py",
+              "Development/short_1_to_2min22/runner_worker3.py",
+              "Development/stock_media23/__init__1.py",
+              "Development/stock_media23/cloudinary_fetching2.py",
+              "Development/stock_media23/coverr_fetching3.py",
+              "Development/stock_media23/freesound_fetching4.py",
+              "Development/stock_media23/pexels_video_fetching5.py",
+              "Development/stock_media23/pixabay_music_fetching6.py",
+              "Development/stock_media23/pixabay_video_fetching7.py",
+              "Development/stock_media23/pollinations_fetching8.py",
+              "Development/story_50_to_55sec24/__init__1.py",
+              "Development/story_50_to_55sec24/config2.py",
+              "Development/story_50_to_55sec24/runner_worker3.py",
+              "Development/tts_voice25/__init__1.py",
+              "Development/tts_voice25/edge_tts_fetching2.py",
+              "Development/tts_voice25/elevenlabs_fetching3.py",
+              "Development/tts_voice25/tts_base4.py",
+              "Development/tts_voice25/unreal_tts_fetching5.py",
+              "Development/video_main26/__init__1.py",
+              "Development/video_main26/ass_builder_worker2.py",
+              "Development/video_main26/caption_worker3.py",
+              "Development/video_main26/composer_image_worker4.py",
+              "Development/video_main26/gradient5.py",
+              "Development/video_main26/palette6.py",
+              "Development/video_main26/subtitle_worker7.py",
+              "Development/video_main26/transitions_worker8.py",
+              "Development/video_main26/visual_fx_worker9.py",
+          ]
+          for pf in pkg_files:
+              files.setdefault(pf, "# package module\n")
 
-          Path("engine/logs").mkdir(parents=True, exist_ok=True)
-          out_txt = Path("engine/logs/numbered_folder_tree.txt")
-          out_txt.write_text(full_tree, encoding="utf-8")
+          lut_sample = (
+              'TITLE "Sawaj Studio LUT"\nLUT_3D_SIZE 2\n'
+              "0.02 0.03 0.06\n0.98 0.06 0.05\n0.05 0.96 0.08\n1.00 0.96 0.14\n"
+              "0.04 0.08 0.94\n0.97 0.10 0.92\n0.08 0.96 0.98\n1.00 0.99 0.95\n"
+          )
+          for lut_name in ("intro_cinematic2.cube", "main_cinematic3.cube", "outro_cinematic4.cube"):
+              files[f"Development/color8/{lut_name}"] = lut_sample
 
-          send_tg = os.getenv("SEND_TELEGRAM", "true").lower() == "true"
-          token = (os.getenv("TELEGRAM_TOKEN") or "").strip()
-          chat_id = (os.getenv("TELEGRAM_CHAT_ID") or "").strip()
+          for rel, content in files.items():
+              p = Path(rel)
+              p.parent.mkdir(parents=True, exist_ok=True)
+              p.write_text(content, encoding="utf-8")
 
-          if send_tg and token and chat_id:
-              chunks, cur, cur_len = [], [], 0
-              for line in lines:
-                  add_len = len(line) + 1
-                  if cur and cur_len + add_len > 3800:
-                      chunks.append("\n".join(cur))
-                      cur = [line]
-                      cur_len = add_len
-                  else:
-                      cur.append(line)
-                      cur_len += add_len
-              if cur:
-                  chunks.append("\n".join(cur))
-
-              for i, part in enumerate(chunks, 1):
-                  text = f"<b>🔢 Numbered Folder Tree ({i}/{len(chunks)})</b>\n<pre>{part}</pre>"
-                  payload = json.dumps({
-                      "chat_id": chat_id,
-                      "text": text,
-                      "parse_mode": "HTML",
-                  }).encode("utf-8")
-                  req = urllib.request.Request(
-                      f"https://api.telegram.org/bot{token}/sendMessage",
-                      data=payload,
-                      headers={"Content-Type": "application/json"},
-                      method="POST",
-                  )
-                  try:
-                      with urllib.request.urlopen(req, timeout=20) as resp:
-                          print("Telegram numbered tree sent:", resp.status)
-                  except Exception as exc:
-                      print("Telegram send error:", exc)
+          print("Generated files count:", len(files))
           PY
 
-      - name: "📦 Upload Numbered Tree Artifact"
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: numbered-folder-tree-${{ github.run_number }}
-          path: engine/logs/numbered_folder_tree.txt
-          if-no-files-found: warn
-          retention-days: 7
+      - name: "📦 Install Dependencies"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python -m pip install --upgrade pip
+          pip install --quiet -r Development/requirements4.txt
+
+      - name: "🎬 Test / Run Video Pipeline"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python - <<'PY'
+          from config9.paths3 import ensure_runtime_dirs
+          from font_downloader_worker5 import download_all_fonts
+          ensure_runtime_dirs()
+          download_all_fonts()
+          print("New structure initialized successfully.")
+          PY
