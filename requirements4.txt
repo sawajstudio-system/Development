@@ -1,0 +1,6 @@
+requests
+edge-tts
+Pillow
+PyYAML
+arabic-reshaper
+python-bidi
