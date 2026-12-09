@@ -18,7 +18,6 @@ def fetch_pollinations_image(
     timeout: int = 45,
     min_bytes: int = 2048,
 ) -> bool:
-    """Download a Pollinations image and verify status + non-empty image bytes."""
     clean_prompt = (prompt or "").strip()
     if not clean_prompt:
         return False
@@ -34,9 +33,9 @@ def fetch_pollinations_image(
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 SawajStudio/1.0"})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
-  status = getattr(resp, "status", 200)
-  ctype = (resp.headers.get("Content-Type") or "").lower()
-  data = resp.read()
+            status = getattr(resp, "status", 200)
+            ctype = (resp.headers.get("Content-Type") or "").lower()
+            data = resp.read()
     except Exception as exc:
         logger.warning("Pollinations request failed: %s", exc)
         return False

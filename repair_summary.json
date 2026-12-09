@@ -3,31 +3,13 @@
   "init_files_created": [],
   "scaffold_archived": [],
   "files_patched": [
+    ".gitignore",
+    "tts_voice25/edge_tts_fetching2.py",
+    "stock_media23/pollinations_fetching8.py",
     "stock_media23/pexels_video_fetching5.py",
     "stock_media23/pixabay_video_fetching7.py",
-    "engine12/pipeline_worker9.py"
+    "engine12/ffmpeg_render_worker5.py"
   ],
-  "syntax_errors": [
-    {
-      "file": "tts_voice25/edge_tts_fetching2.py",
-      "error": "Sorry: IndentationError: unindent does not match any outer indentation level (edge_tts_fetching2.py, line 35)"
-    },
-    {
-      "file": "stock_media23/pexels_video_fetching5.py",
-      "error": "Sorry: IndentationError: unindent does not match any outer indentation level (pexels_video_fetching5.py, line 17)"
-    },
-    {
-      "file": "stock_media23/pixabay_video_fetching7.py",
-      "error": "Sorry: IndentationError: unindent does not match any outer indentation level (pixabay_video_fetching7.py, line 17)"
-    },
-    {
-      "file": "stock_media23/pollinations_fetching8.py",
-      "error": "Sorry: IndentationError: unindent does not match any outer indentation level (pollinations_fetching8.py, line 37)"
-    },
-    {
-      "file": "engine12/ffmpeg_render_worker5.py",
-      "error": "Sorry: IndentationError: unindent does not match any outer indentation level (ffmpeg_render_worker5.py, line 74)"
-    }
-  ],
-  "total_files_audited": 137
+  "syntax_errors": [],
+  "total_files_audited": 138
 }

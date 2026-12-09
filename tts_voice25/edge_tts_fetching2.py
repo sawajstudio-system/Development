@@ -22,7 +22,6 @@ def fetch_edge_tts(
     volume: str = "+0%",
     min_bytes: int = 1024,
 ) -> bool:
-    """Synthesize speech via Edge TTS and verify non-empty MP3 output."""
     clean_text = (text or "").strip()
     if not clean_text:
         logger.warning("Empty text passed to fetch_edge_tts")
@@ -32,16 +31,16 @@ def fetch_edge_tts(
     target.parent.mkdir(parents=True, exist_ok=True)
     if target.exists():
         try:
-  target.unlink()
+            target.unlink()
         except OSError:
-  pass
+            pass
 
     try:
         loop = asyncio.new_event_loop()
         try:
-  loop.run_until_complete(_synth_async(clean_text, voice, target, rate=rate, volume=volume))
+            loop.run_until_complete(_synth_async(clean_text, voice, target, rate=rate, volume=volume))
         finally:
-  loop.close()
+            loop.close()
     except Exception as exc:
         logger.error("Edge TTS failed for voice=%s: %s", voice, exc)
         return False

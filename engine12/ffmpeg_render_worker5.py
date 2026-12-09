@@ -46,7 +46,6 @@ def concat_videos_safe(
     fps: int = 30,
     audio_mp3: str | Path | None = None,
 ) -> Path:
-    """Concatenate clips reliably using filter_complex re-encoding so mixed streams never fail."""
     ffmpeg = ensure_ffmpeg()
     valid_clips = [Path(c) for c in clip_paths if c and Path(c).is_file() and Path(c).stat().st_size > 1024]
     if not valid_clips:
@@ -67,14 +66,14 @@ def concat_videos_safe(
     concat_inputs: list[str] = []
     for idx in range(len(valid_clips)):
         filter_parts.append(
-  f"[{idx}:v]scale={width}:{height}:force_original_aspect_ratio=decrease,"
-  f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:black,setsar=1,fps={fps},format=yuv420p[v{idx}]"
+            f"[{idx}:v]scale={width}:{height}:force_original_aspect_ratio=decrease,"
+            f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:black,setsar=1,fps={fps},format=yuv420p[v{idx}]"
         )
         if not has_external_audio:
-  filter_parts.append(f"anullsrc=r=44100:cl=stereo[a{idx}]")
-  concat_inputs.append(f"[v{idx}][a{idx}]")
+            filter_parts.append(f"anullsrc=r=44100:cl=stereo[a{idx}]")
+            concat_inputs.append(f"[v{idx}][a{idx}]")
         else:
-  concat_inputs.append(f"[v{idx}]")
+            concat_inputs.append(f"[v{idx}]")
 
     if has_external_audio:
         v_concat = "".join(concat_inputs) + f"concat=n={len(valid_clips)}:v=1:a=0[vout]"
