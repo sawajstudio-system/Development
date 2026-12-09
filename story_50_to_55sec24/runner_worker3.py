@@ -1,6 +1,9 @@
-from config9.paths3 import track_used
-from engine12.pipeline_worker9 import run_video_pipeline
+from __future__ import annotations
 
-def run(live_send: bool = True) -> dict:
-    track_used("story_50_to_55sec24/runner_worker3.py")
-    return run_video_pipeline(mode="story", target_sec=50, live_send=live_send)
+from typing import Any
+
+from engine12.mode_runner_helper import run_mode_pipeline
+
+
+def run(live_send: bool = True) -> dict[str, Any]:
+    return run_mode_pipeline(mode="story", live_send=live_send)

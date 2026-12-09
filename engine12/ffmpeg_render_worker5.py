@@ -38,6 +38,55 @@ def probe_duration(media_path: str | Path) -> float:
         return 0.0
 
 
+def build_solid_clip(
+    out_path: str | Path,
+    duration_sec: int = 6,
+    width: int = 1080,
+    height: int = 1920,
+    fps: int = 30,
+    color: str = "0x0f172a",
+) -> Path:
+    ffmpeg = ensure_ffmpeg()
+    out_file = Path(out_path)
+    out_file.parent.mkdir(parents=True, exist_ok=True)
+    dur = max(1, int(duration_sec))
+    cmd = [
+        ffmpeg,
+        "-y",
+        "-f",
+        "lavfi",
+        "-i",
+        f"color=c={color}:s={width}x{height}:r={fps}:d={dur}",
+        "-f",
+        "lavfi",
+        "-i",
+        "anullsrc=r=44100:cl=stereo",
+        "-t",
+        str(dur),
+        "-c:v",
+        "libx264",
+        "-preset",
+        "veryfast",
+        "-crf",
+        "23",
+        "-pix_fmt",
+        "yuv420p",
+        "-c:a",
+        "aac",
+        "-b:a",
+        "128k",
+        "-ar",
+        "44100",
+        "-ac",
+        "2",
+        "-movflags",
+        "+faststart",
+        str(out_file),
+    ]
+    subprocess.run(cmd, check=True)
+    return out_file
+
+
 def concat_videos_safe(
     clip_paths: Iterable[str | Path],
     out_path: str | Path,

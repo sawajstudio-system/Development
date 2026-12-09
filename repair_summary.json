@@ -2,7 +2,13 @@
   "applied": true,
   "init_files_created": [],
   "scaffold_archived": [],
-  "files_patched": [],
+  "files_patched": [
+    "engine12/ffmpeg_render_worker5.py",
+    "engine12/mode_runner_helper.py",
+    "story_50_to_55sec24/runner_worker3.py",
+    "short_1_to_2min22/runner_worker3.py",
+    "long_3_to_10min20/runner_worker3.py"
+  ],
   "syntax_errors": [],
-  "total_files_audited": 138
+  "total_files_audited": 139
 }
