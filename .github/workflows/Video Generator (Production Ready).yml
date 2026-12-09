@@ -1,4 +1,4 @@
-name: "2️⃣ Video Generator (Premium)"
+name: "2️⃣ Video Generator (Premium Dynamic)"
 
 on:
   workflow_dispatch:
@@ -32,11 +32,9 @@ jobs:
       # TTS (Voice)
       ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
       ELEVENLABS_VOICE_ID: ${{ secrets.ELEVENLABS_VOICE_ID }}
-      # Stock Media (Video/Images)
+      # Stock Media
       PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
       PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
-      POLLINATIONS_API_KEY: ${{ secrets.POLLINATIONS_API_KEY }}
-      COVERR_API_KEY: ${{ secrets.COVERR_API_KEY }}
       # GDrive
       GDRIVE_CLIENT_ID: ${{ secrets.GDRIVE_CLIENT_ID }}
       GDRIVE_CLIENT_SECRET: ${{ secrets.GDRIVE_CLIENT_SECRET }}
@@ -54,7 +52,7 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: "⚙️ Install FFmpeg & System Tools"
+      - name: "⚙️ Install FFmpeg"
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends ffmpeg fonts-noto-core fonts-noto-color-emoji >/dev/null
@@ -82,11 +80,11 @@ jobs:
               -F "video=@${mp4}"
           done
 
-      - name: "💾 Save Used History"
+      - name: "💾 Save Used History (Anti-Duplicate)"
         run: |
           if [ -f "engine12/state12.1/used_history1.json" ]; then
             git config user.name "Sawaj Studio Bot"
             git config user.email "bot@users.noreply.github.com"
             git add -f engine12/state12.1/used_history1.json
-            git diff --staged --quiet || (git commit -m "chore: update history" && git push)
+            git diff --staged --quiet || (git commit -m "chore: update anti-duplicate history" && git push)
           fi
