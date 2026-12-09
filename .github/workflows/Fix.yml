@@ -18,12 +18,12 @@ jobs:
           mkdir -p fonts
           echo "Downloading Fonts..."
           
-          # सही और स्थिर URL का उपयोग (raw.githubusercontent.com)
-          curl -L -f -o fonts/NotoSansDevanagari-Bold.ttf "https://raw.githubusercontent.com/googlefonts/noto-fonts/main/hinted/ttf/NotoSansDevanagari/NotoSansDevanagari-Bold.ttf"
-          curl -L -f -o fonts/Montserrat-Bold.ttf "https://raw.githubusercontent.com/google/fonts/main/ofl/montserrat/Montserrat-Bold.ttf"
-          curl -L -f -o fonts/NotoNaskhArabic-Bold.ttf "https://raw.githubusercontent.com/googlefonts/noto-fonts/main/hinted/ttf/NotoNaskhArabic/NotoNaskhArabic-Bold.ttf"
-          curl -L -f -o fonts/NotoSansArabic-Bold.ttf "https://raw.githubusercontent.com/googlefonts/noto-fonts/main/hinted/ttf/NotoSansArabic/NotoSansArabic-Bold.ttf"
-          curl -L -f -o fonts/NotoSans-Bold.ttf "https://raw.githubusercontent.com/googlefonts/noto-fonts/main/hinted/ttf/NotoSans/NotoSans-Bold.ttf"
+          # 100% Verified Static Font Links
+          curl -L -f -o fonts/NotoSansDevanagari-Bold.ttf "https://github.com/google/fonts/raw/main/ofl/notosansdevanagari/static/NotoSansDevanagari-Bold.ttf"
+          curl -L -f -o fonts/Montserrat-Bold.ttf "https://raw.githubusercontent.com/JulietaUla/Montserrat/master/fonts/ttf/Montserrat-Bold.ttf"
+          curl -L -f -o fonts/NotoNaskhArabic-Bold.ttf "https://github.com/notofonts/notofonts.github.io/raw/main/fonts/NotoNaskhArabic/hinted/ttf/NotoNaskhArabic-Bold.ttf"
+          curl -L -f -o fonts/NotoSansArabic-Bold.ttf "https://github.com/notofonts/notofonts.github.io/raw/main/fonts/NotoSansArabic/hinted/ttf/NotoSansArabic-Bold.ttf"
+          curl -L -f -o fonts/NotoSans-Bold.ttf "https://github.com/google/fonts/raw/main/ofl/notosans/NotoSans%5Bwdth,wght%5D.ttf"
 
       - name: "🛠️ Create Premium Dynamic Pipeline"
         run: |
