@@ -1,240 +1,134 @@
-name: "2️⃣Video Generator"
+name: "🛠️ 1. Project Code Fix (Run Once)"
 
 on:
   workflow_dispatch:
-    inputs:
-      video_mode:
-        description: "Kaunsa video banana hai?"
-        type: choice
-        required: true
-        default: "story"
-        options:
-          - "story"
-          - "short"
-          - "long"
 
 permissions:
   contents: write
 
 jobs:
-  build_video:
-    name: "🎥 Generate ${{ inputs.video_mode }} Video"
+  fix_code:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
-    env:
-      VIDEO_MODE: ${{ inputs.video_mode }}
-      PYTHONPATH: "${{ github.workspace }}"
-      # Telegram
-      TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_API_REPORT_TOKEN }}
-      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_API_REPORT_CHAT_ID }}
-      # AI & APIs
-      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
-      PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
-      PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
-      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-      # GDrive
-      GDRIVE_CLIENT_ID: ${{ secrets.GDRIVE_CLIENT_ID }}
-      GDRIVE_CLIENT_SECRET: ${{ secrets.GDRIVE_CLIENT_SECRET }}
-      GDRIVE_REFRESH_TOKEN: ${{ secrets.GDRIVE_REFRESH_TOKEN }}
-      GDRIVE_F_STORY_ID: ${{ secrets.GDRIVE_F_STORY_ID }}
-      GDRIVE_F_SHORT_ID: ${{ secrets.GDRIVE_F_SHORT_ID }}
-      GDRIVE_F_LONG_ID: ${{ secrets.GDRIVE_F_LONG_ID }}
-
     steps:
       - name: "📥 Checkout Repository"
         uses: actions/checkout@v4
-        with:
-          fetch-depth: 1
 
-      - name: "🐍 Setup Python 3.11"
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-
-      - name: "⚙️ Install FFmpeg & Fonts"
-        shell: bash
+      - name: "🛠️ Auto-Fix Python Files via Script"
         run: |
-          set -Eeuo pipefail
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends ffmpeg fonts-noto-core fonts-noto-color-emoji curl >/dev/null
-          ffmpeg -version | head -n 1
-
-      - name: "📦 Install Python Libraries"
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          python -m pip install --upgrade pip
-          pip install --quiet requests Pillow edge-tts google-api-python-client google-auth-oauthlib
-
-      - name: "🛠️ Auto-Patch Codebase (Fix Imports & Pipeline)"
-        shell: bash
-        run: |
-          # 1. Fix ai_text6
+          # 1. Fix ai_text6 (Expose function)
           cat << 'EOF' > ai_text6/__init__.py
           from ai_text6.base2 import generate_script_bundle
+          def generate_online_script(content, mode="story", languages=None, offline_allowed=False):
+              return generate_script_bundle(content, mode=mode)
           EOF
-          
-          # 2. Fix islamic_data18
+
+          # 2. Fix islamic_data18 (Expose function)
           cat << 'EOF' > islamic_data18/__init__.py
           from islamic_data18.get_hadith_fetching3 import fetch_daily_islamic_content
           def fetch_online_content(mode=None, history=None, offline_allowed=False):
               used = set(history.get("used_ids", [])) if history else set()
               return fetch_daily_islamic_content(used)
           EOF
-          
-          # 3. Fix tts_voice25 (Add real Edge-TTS logic)
-          cat << 'EOF' > tts_voice25/edge_tts_fetching2.py
+
+          # 3. Fix tts_voice25 (Real Edge TTS integration)
+          cat << 'EOF' > tts_voice25/__init__.py
           import asyncio
           import edge_tts
           from pathlib import Path
-          def fetch_edge_tts(text, out_path, voice="hi-IN-MadhurNeural"):
+          from config9.paths3 import TEMP_DIR
+
+          def synthesize_online(script, language="hi", mode="story", offline_allowed=False):
+              text = script.get("hindi_narration", "इस्लामी वीडियो")
+              out_path = TEMP_DIR / "voiceover.mp3"
+              voice = "hi-IN-MadhurNeural"
               async def _synth():
                   communicate = edge_tts.Communicate(text, voice)
                   await communicate.save(str(out_path))
               asyncio.run(_synth())
               return str(out_path)
           EOF
-          cat << 'EOF' > tts_voice25/__init__.py
-          from tts_voice25.edge_tts_fetching2 import fetch_edge_tts
-          def synthesize_online(script, language="hi", mode="story", offline_allowed=False):
-              text = script.get("hindi_narration", "इस्लामी वीडियो")
-              out_path = "engine12/temp/voiceover.mp3"
-              return fetch_edge_tts(text, out_path)
-          EOF
 
-          # 4. Fix stock_media23
+          # 4. Fix stock_media23 (Real Pexels integration)
           cat << 'EOF' > stock_media23/__init__.py
+          import os
           from stock_media23.pexels_video_fetching5 import fetch_pexels_video
+          from config9.paths3 import TEMP_DIR
+
           def fetch_online_media(query, mode, width, height, duration_sec, offline_allowed=False):
-              out_path = "engine12/temp/stock_video.mp4"
-              fetch_pexels_video(str(query), out_path)
-              return out_path
+              out_path = TEMP_DIR / "stock_video.mp4"
+              query_str = str(query.get("intro_en", "islamic"))[:50] if isinstance(query, dict) else str(query)[:50]
+              fetch_pexels_video(query_str, out_path)
+              return str(out_path)
           EOF
 
-          # 5. Create a Real Production Pipeline script
+          # 5. Create a Real Production Pipeline file
           cat << 'EOF' > engine12/production_pipeline.py
           import os
-          import json
           import subprocess
           from pathlib import Path
+          from config9.paths3 import TEMP_DIR, track_used
           from islamic_data18.get_hadith_fetching3 import fetch_daily_islamic_content
           from ai_text6.base2 import generate_script_bundle
-          from tts_voice25.edge_tts_fetching2 import fetch_edge_tts
-          from stock_media23.pexels_video_fetching5 import fetch_pexels_video
+          from tts_voice25 import synthesize_online
+          from stock_media23 import fetch_online_media
           from intro_3_to_5sec17.intro_maker_worker4 import build_dynamic_intro_card
           from gdrive_upload15.gdrive_upload_worker5 import upload_to_gdrive
 
           def run_production(mode="story"):
+              TEMP_DIR.mkdir(parents=True, exist_ok=True)
+              track_used("engine12/production_pipeline.py")
               print(f"--- Starting {mode} Production ---")
-              Path("engine12/temp").mkdir(parents=True, exist_ok=True)
 
-              # 1. Fetch Islamic Data
+              # Step 1: Fetch Content
               content = fetch_daily_islamic_content(set())
               print("Content Fetched:", content.get("reference"))
 
-              # 2. Generate Script
+              # Step 2: AI Script
               script = generate_script_bundle(content, mode)
               print("Script Generated via:", script.get("provider"))
 
-              # 3. TTS Voice
-              voice_path = "engine12/temp/voice.mp3"
-              fetch_edge_tts(script.get("hindi_narration", ""), voice_path)
-              print("Voiceover Generated.")
+              # Step 3: TTS
+              voice_path = synthesize_online(script)
+              print("Voiceover Generated:", voice_path)
 
-              # 4. Intro Image to Video (3 sec)
+              # Step 4: Intro Card to Video
               intro_img = build_dynamic_intro_card("prod", script, content.get("hijri", ""))
-              intro_mp4 = "engine12/temp/intro.mp4"
-              subprocess.run(["ffmpeg", "-y", "-loop", "1", "-i", intro_img, "-c:v", "libx264", "-t", "3", "-pix_fmt", "yuv420p", intro_mp4], check=True)
-              
-              # 5. Stock Media
-              stock_vid = "engine12/temp/stock.mp4"
-              query = script.get("hindi_narration", "islamic")[:50]
-              fetch_pexels_video(query, stock_vid)
-              
-              # 6. Create fallback solid clip if pexels fails
-              solid_vid = "engine12/temp/solid.mp4"
-              subprocess.run(["ffmpeg", "-y", "-f", "lavfi", "-i", f"color=c=0x0f172a:s=1080x1920:r=30:d=10", "-c:v", "libx264", "-pix_fmt", "yuv420p", solid_vid], check=True)
+              intro_mp4 = TEMP_DIR / "intro.mp4"
+              subprocess.run(["ffmpeg", "-y", "-loop", "1", "-i", intro_img, "-c:v", "libx264", "-t", "3", "-pix_fmt", "yuv420p", str(intro_mp4)], check=True)
 
-              # 7. Merge Everything
-              clips = [intro_mp4]
-              if os.path.exists(stock_vid) and os.path.getsize(stock_vid) > 10000:
-                  clips.append(stock_vid)
-              else:
-                  clips.append(solid_vid)
+              # Step 5: Stock Video
+              stock_vid = fetch_online_media(script, mode, 1080, 1920, 60)
+              if not os.path.exists(stock_vid) or os.path.getsize(stock_vid) < 10000:
+                  # Fallback Solid Clip
+                  stock_vid = TEMP_DIR / "solid.mp4"
+                  subprocess.run(["ffmpeg", "-y", "-f", "lavfi", "-i", "color=c=0x0f172a:s=1080x1920:r=30:d=15", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(stock_vid)], check=True)
 
-              concat_file = "engine12/temp/concat.txt"
-              with open(concat_file, "w") as f:
-                  for c in clips:
-                      f.write(f"file '{os.path.abspath(c)}'\n")
-
-              final_out = f"engine12/temp/{mode}_final_output.mp4"
+              # Step 6: Merge (Intro + Stock + Voice)
+              final_out = TEMP_DIR / f"{mode}_final_output.mp4"
               cmd = [
-                  "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", concat_file,
-                  "-i", voice_path, "-c:v", "libx264", "-c:a", "aac", "-shortest", final_out
+                  "ffmpeg", "-y",
+                  "-i", str(intro_mp4), "-i", str(stock_vid), "-i", str(voice_path),
+                  "-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0[v];[2:a]apad[a]",
+                  "-map", "[v]", "-map", "[a]",
+                  "-c:v", "libx264", "-c:a", "aac", "-shortest", str(final_out)
               ]
               subprocess.run(cmd, check=True)
               print("Final Video Rendered:", final_out)
 
-              # 8. Upload to GDrive
+              # Step 7: Upload to GDrive
               try:
-                  drive_id = upload_to_gdrive(final_out, mode)
+                  drive_id = upload_to_gdrive(str(final_out), mode)
                   print("Uploaded to GDrive, ID:", drive_id)
               except Exception as e:
                   print("GDrive Upload Error:", e)
 
-              return final_out
-
-          if __name__ == "__main__":
-              run_production(os.getenv("VIDEO_MODE", "story"))
+              return str(final_out)
           EOF
 
-      - name: "🎬 Run Production Pipeline"
-        shell: bash
+      - name: "💾 Commit Patched Files"
         run: |
-          set -Eeuo pipefail
-          python engine12/production_pipeline.py
-
-      - name: "📨 Send Output Video to Telegram"
-        if: ${{ !cancelled() }}
-        shell: bash
-        run: |
-          set +e
-          if [ -z "${TELEGRAM_TOKEN:-}" ] || [ -z "${TELEGRAM_CHAT_ID:-}" ]; then
-            echo "⚠️ Telegram secrets missing."
-            exit 0
-          fi
-          shopt -s nullglob
-          for mp4 in engine12/temp/*_final_output.mp4; do
-            [ -s "$mp4" ] || continue
-            curl -fsS --max-time 300 -X POST "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendVideo" \
-              -F "chat_id=${TELEGRAM_CHAT_ID}" \
-              -F "caption=✅ $(basename "$mp4") | Sawaj Studio" \
-              -F "supports_streaming=true" \
-              -F "video=@${mp4}"
-          done
-
-      - name: "💾 Save Used History State"
-        if: ${{ !cancelled() }}
-        shell: bash
-        run: |
-          set +e
-          if [ -f "engine12/state12.1/used_history1.json" ]; then
-            git config user.name "Sawaj Studio Bot"
-            git config user.email "bot@users.noreply.github.com"
-            git add -f engine12/state12.1/used_history1.json
-            if ! git diff --staged --quiet; then
-              git commit -m "chore: update anti-duplicate history"
-              git pull --rebase --autostash || true
-              git push
-            fi
-          fi
-
-      - name: "📦 Upload Video Artifacts"
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: sawaj-videos-${{ inputs.video_mode }}-${{ github.run_number }}
-          path: |
-            engine12/temp/*_final_output.mp4
-          if-no-files-found: warn
+          git config user.name "Sawaj Studio Bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add .
+          git commit -m "fix: auto-patch production pipeline and init files"
+          git push
