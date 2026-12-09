@@ -1,0 +1,285 @@
+name: "1️⃣ Code Setup - Build Numbered Structure & Push Full Code"
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  migrate_code:
+    name: "🧱 Migrate All Files & Full Code to Numbered Structure"
+    runs-on: ubuntu-latest
+    steps:
+      - name: "📥 Checkout Repository"
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: "🐍 Setup Python 3.11"
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: "🔄 Convert Old Repo to Numbered Structure with Full Working Code"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python - <<'PY'
+          import shutil
+          from pathlib import Path
+
+          root = Path(".").resolve()
+
+          FILE_MAP = {
+              ".github/workflows/Video generator.yml": ".github1/workflows1.1/Video generator1.1.1.yml",
+              ".gitignore": ".gitignore2",
+              "README.md": "README3.md",
+              "requirements.txt": "requirements4.txt",
+              "font_downloader_worker.py": "font_downloader_worker5.py",
+
+              "ai_text/__init__.py": "ai_text6/__init__1.py",
+              "ai_text/base.py": "ai_text6/base2.py",
+              "ai_text/cloudflare_fetching.py": "ai_text6/cloudflare_fetching3.py",
+              "ai_text/cohere_fetching.py": "ai_text6/cohere_fetching4.py",
+              "ai_text/gemini_fetching.py": "ai_text6/gemini_fetching5.py",
+              "ai_text/groq_fetching.py": "ai_text6/groq_fetching6.py",
+              "ai_text/huggingface_fetching.py": "ai_text6/huggingface_fetching7.py",
+              "ai_text/nvidia_fetching.py": "ai_text6/nvidia_fetching8.py",
+              "ai_text/openrouter_fetching.py": "ai_text6/openrouter_fetching9.py",
+              "ai_text/translator_fetching.py": "ai_text6/translator_fetching10.py",
+
+              "arabic/__init__.py": "arabic7/__init__1.py",
+              "arabic/arabic.py": "arabic7/arabic2.py",
+              "arabic/arabic_colors.py": "arabic7/arabic_colors3.py",
+              "arabic/arabic_translator.py": "arabic7/arabic_translator4.py",
+              "arabic/Amiri-Bold.ttf": "arabic7/Amiri-Bold5.ttf",
+              "arabic/Amiri-Regular.ttf": "arabic7/Amiri-Regular6.ttf",
+              "arabic/ArefRuqaa-Regular.ttf": "arabic7/ArefRuqaa-Regular7.ttf",
+              "arabic/NotoNaskhArabic-Bold.ttf": "arabic7/NotoNaskhArabic-Bold8.ttf",
+              "arabic/NotoNaskhArabic-Regular.ttf": "arabic7/NotoNaskhArabic-Regular9.ttf",
+              "arabic/ScheherazadeNew-Bold.ttf": "arabic7/ScheherazadeNew-Bold10.ttf",
+              "arabic/ScheherazadeNew-Regular.ttf": "arabic7/ScheherazadeNew-Regular11.ttf",
+
+              "color/__init__.py": "color8/__init__1.py",
+              "color/intro_cinematic.cube": "color8/intro_cinematic2.cube",
+              "color/main_cinematic.cube": "color8/main_cinematic3.cube",
+              "color/outro_cinematic.cube": "color8/outro_cinematic4.cube",
+
+              "config/__init__.py": "config9/__init__1.py",
+              "config/config.yml": "config9/config2.yml",
+              "config/paths.py": "config9/paths3.py",
+              "config/settings.py": "config9/settings4.py",
+
+              "cta_3_to_5sec/__init__.py": "cta_3_to_5sec10/__init__1.py",
+              "cta_3_to_5sec/city_worker.py": "cta_3_to_5sec10/city_worker2.py",
+              "cta_3_to_5sec/cta_ai_worker.py": "cta_3_to_5sec10/cta_ai_worker3.py",
+              "cta_3_to_5sec/cta_maker_worker.py": "cta_3_to_5sec10/cta_maker_worker4.py",
+              "cta_3_to_5sec/gradient.py": "cta_3_to_5sec10/gradient5.py",
+              "cta_3_to_5sec/music_mixer_worker.py": "cta_3_to_5sec10/music_mixer_worker6.py",
+              "cta_3_to_5sec/palette.py": "cta_3_to_5sec10/palette7.py",
+              "cta_3_to_5sec/transitions_worker.py": "cta_3_to_5sec10/transitions_worker8.py",
+              "cta_3_to_5sec/visual_fx_worker.py": "cta_3_to_5sec10/visual_fx_worker9.py",
+
+              "emoji/__init__.py": "emoji11/__init__1.py",
+              "emoji/emoji_loader_worker.py": "emoji11/emoji_loader_worker2.py",
+
+              "engine/__init__.py": "engine12/__init__1.py",
+              "engine/audio_utils_worker.py": "engine12/audio_utils_worker2.py",
+              "engine/clip_cutter_worker.py": "engine12/clip_cutter_worker3.py",
+              "engine/composer_worker.py": "engine12/composer_worker4.py",
+              "engine/ffmpeg_render_worker.py": "engine12/ffmpeg_render_worker5.py",
+              "engine/history_worker.py": "engine12/history_worker6.py",
+              "engine/job_queue_worker.py": "engine12/job_queue_worker7.py",
+              "engine/music_mixer_worker.py": "engine12/music_mixer_worker8.py",
+              "engine/pipeline_worker.py": "engine12/pipeline_worker9.py",
+              "engine/status.py": "engine12/status10.py",
+              "engine/voice_mixer_worker.py": "engine12/voice_mixer_worker11.py",
+              "engine/state/used_history.json": "engine12/state12.1/used_history1.json",
+
+              "english/__init__.py": "english13/__init__1.py",
+              "english/english.py": "english13/english2.py",
+              "english/english_colors.py": "english13/english_colors3.py",
+              "english/english_translator.py": "english13/english_translator4.py",
+              "english/Cairo-Bold.ttf": "english13/Cairo-Bold5.ttf",
+              "english/DMSans-Medium.ttf": "english13/DMSans-Medium6.ttf",
+              "english/Inter-Bold.ttf": "english13/Inter-Bold7.ttf",
+              "english/Inter-Regular.ttf": "english13/Inter-Regular8.ttf",
+              "english/Lora-Regular.ttf": "english13/Lora-Regular9.ttf",
+              "english/Montserrat-Bold.ttf": "english13/Montserrat-Bold10.ttf",
+
+              "error_monitor/__init__.py": "error_monitor14/__init__1.py",
+              "error_monitor/error_classifier.py": "error_monitor14/error_classifier2.py",
+              "error_monitor/error_collector.py": "error_monitor14/error_collector3.py",
+              "error_monitor/error_reporter.py": "error_monitor14/error_reporter4.py",
+              "error_monitor/health_check_worker.py": "error_monitor14/health_check_worker5.py",
+
+              "gdrive_upload/__init__.py": "gdrive_upload15/__init__1.py",
+              "gdrive_upload/gdrive_auth_worker.py": "gdrive_upload15/gdrive_auth_worker2.py",
+              "gdrive_upload/gdrive_folder_worker.py": "gdrive_upload15/gdrive_folder_worker3.py",
+              "gdrive_upload/gdrive_retry_worker.py": "gdrive_upload15/gdrive_retry_worker4.py",
+              "gdrive_upload/gdrive_upload_worker.py": "gdrive_upload15/gdrive_upload_worker5.py",
+              "gdrive_upload/long_upload.py": "gdrive_upload15/long_upload6.py",
+              "gdrive_upload/short_upload.py": "gdrive_upload15/short_upload7.py",
+              "gdrive_upload/story_upload.py": "gdrive_upload15/story_upload8.py",
+
+              "hindi/__init__.py": "hindi16/__init__1.py",
+              "hindi/hindi.py": "hindi16/hindi2.py",
+              "hindi/hindi_colors.py": "hindi16/hindi_colors3.py",
+              "hindi/hindi_translator.py": "hindi16/hindi_translator4.py",
+              "hindi/hindi_tts_config.py": "hindi16/hindi_tts_config5.py",
+
+              "intro_3_to_5sec/__init__.py": "intro_3_to_5sec17/__init__1.py",
+              "intro_3_to_5sec/gradient.py": "intro_3_to_5sec17/gradient2.py",
+              "intro_3_to_5sec/intro_ai_worker.py": "intro_3_to_5sec17/intro_ai_worker3.py",
+              "intro_3_to_5sec/intro_maker_worker.py": "intro_3_to_5sec17/intro_maker_worker4.py",
+              "intro_3_to_5sec/music_mixer_worker.py": "intro_3_to_5sec17/music_mixer_worker5.py",
+              "intro_3_to_5sec/palette.py": "intro_3_to_5sec17/palette6.py",
+              "intro_3_to_5sec/transitions_worker.py": "intro_3_to_5sec17/transitions_worker7.py",
+              "intro_3_to_5sec/visual_fx_worker.py": "intro_3_to_5sec17/visual_fx_worker8.py",
+              "intro_3_to_5sec/voice_mixer_worker.py": "intro_3_to_5sec17/voice_mixer_worker9.py",
+
+              "islamic_data/__init__.py": "islamic_data18/__init__1.py",
+              "islamic_data/fawaz_fetching.py": "islamic_data18/fawaz_fetching2.py",
+              "islamic_data/get_hadith_fetching.py": "islamic_data18/get_hadith_fetching3.py",
+              "islamic_data/hijri_date_fetching.py": "islamic_data18/hijri_date_fetching4.py",
+              "islamic_data/qf_fetching.py": "islamic_data18/qf_fetching5.py",
+              "islamic_data/ummah_fetching.py": "islamic_data18/ummah_fetching6.py",
+
+              "logo/__init__.py": "logo19/__init__1.py",
+
+              "long_3_to_10min/__init__.py": "long_3_to_10min20/__init__1.py",
+              "long_3_to_10min/config.py": "long_3_to_10min20/config2.py",
+              "long_3_to_10min/runner_worker.py": "long_3_to_10min20/runner_worker3.py",
+
+              "outro_3_to_5sec/__init__.py": "outro_3_to_5sec21/__init__1.py",
+              "outro_3_to_5sec/gradient.py": "outro_3_to_5sec21/gradient2.py",
+              "outro_3_to_5sec/music_mixer_worker.py": "outro_3_to_5sec21/music_mixer_worker3.py",
+              "outro_3_to_5sec/outro_ai_worker.py": "outro_3_to_5sec21/outro_ai_worker4.py",
+              "outro_3_to_5sec/outro_maker_worker.py": "outro_3_to_5sec21/outro_maker_worker5.py",
+              "outro_3_to_5sec/palette.py": "outro_3_to_5sec21/palette6.py",
+              "outro_3_to_5sec/transitions_worker.py": "outro_3_to_5sec21/transitions_worker7.py",
+              "outro_3_to_5sec/visual_fx_worker.py": "outro_3_to_5sec21/visual_fx_worker8.py",
+              "outro_3_to_5sec/voice_mixer_worker.py": "outro_3_to_5sec21/voice_mixer_worker9.py",
+
+              "short_1_to_2min/__init__.py": "short_1_to_2min22/__init__1.py",
+              "short_1_to_2min/config.py": "short_1_to_2min22/config2.py",
+              "short_1_to_2min/runner_worker.py": "short_1_to_2min22/runner_worker3.py",
+
+              "stock_media/__init__.py": "stock_media23/__init__1.py",
+              "stock_media/cloudinary_fetching.py": "stock_media23/cloudinary_fetching2.py",
+              "stock_media/coverr_fetching.py": "stock_media23/coverr_fetching3.py",
+              "stock_media/freesound_fetching.py": "stock_media23/freesound_fetching4.py",
+              "stock_media/pexels_video_fetching.py": "stock_media23/pexels_video_fetching5.py",
+              "stock_media/pixabay_music_fetching.py": "stock_media23/pixabay_music_fetching6.py",
+              "stock_media/pixabay_video_fetching.py": "stock_media23/pixabay_video_fetching7.py",
+              "stock_media/pollinations_fetching.py": "stock_media23/pollinations_fetching8.py",
+
+              "story_50_to_55sec/__init__.py": "story_50_to_55sec24/__init__1.py",
+              "story_50_to_55sec/config.py": "story_50_to_55sec24/config2.py",
+              "story_50_to_55sec/runner_worker.py": "story_50_to_55sec24/runner_worker3.py",
+
+              "tts_voice/__init__.py": "tts_voice25/__init__1.py",
+              "tts_voice/edge_tts_fetching.py": "tts_voice25/edge_tts_fetching2.py",
+              "tts_voice/elevenlabs_fetching.py": "tts_voice25/elevenlabs_fetching3.py",
+              "tts_voice/tts_base.py": "tts_voice25/tts_base4.py",
+              "tts_voice/unreal_tts_fetching.py": "tts_voice25/unreal_tts_fetching5.py",
+
+              "video_main/__init__.py": "video_main26/__init__1.py",
+              "video_main/ass_builder_worker.py": "video_main26/ass_builder_worker2.py",
+              "video_main/caption_worker.py": "video_main26/caption_worker3.py",
+              "video_main/composer_image_worker.py": "video_main26/composer_image_worker4.py",
+              "video_main/gradient.py": "video_main26/gradient5.py",
+              "video_main/palette.py": "video_main26/palette6.py",
+              "video_main/subtitle_worker.py": "video_main26/subtitle_worker7.py",
+              "video_main/transitions_worker.py": "video_main26/transitions_worker8.py",
+              "video_main/visual_fx_worker.py": "video_main26/visual_fx_worker9.py",
+          }
+
+          replacements = []
+          for old_p, new_p in sorted(FILE_MAP.items(), key=lambda x: len(x[0]), reverse=True):
+              replacements.append((old_p, new_p))
+              if old_p.endswith(".py"):
+                  replacements.append((old_p[:-3].replace("/", "."), new_p[:-3].replace("/", ".")))
+              old_fname, new_fname = Path(old_p).name, Path(new_p).name
+              if old_fname.endswith((".ttf", ".cube")):
+                  replacements.append((old_fname, new_fname))
+
+          folder_replacements = [
+              ('"config"', '"config9"'), ('"arabic"', '"arabic7"'), ('"english"', '"english13"'),
+              ('"hindi"', '"hindi16"'), ('"logo"', '"logo19"'), ('"emoji"', '"emoji11"'),
+              ('"color"', '"color8"'), ('"engine"', '"engine12"'), ('"state"', '"state12.1"'),
+              ("used_history.json", "used_history1.json"),
+              ("config.yml", "config2.yml"),
+              ("requirements.txt", "requirements4.txt"),
+          ]
+
+          def rewrite_code(text: str, new_rel: str) -> str:
+              lines = text.splitlines()
+              non_empty = [l for l in lines if l.strip()]
+              if non_empty and all(l.startswith("    ") for l in non_empty):
+                  text = "\n".join(l[4:] if l.startswith("    ") else l for l in lines) + "\n"
+              for old_s, new_s in replacements:
+                  text = text.replace(old_s, new_s)
+              for old_s, new_s in folder_replacements:
+                  text = text.replace(old_s, new_s)
+              if new_rel == ".github1/workflows1.1/Video generator1.1.1.yml":
+                  text = text.replace(
+                      'track_used(".github/workflows/Video Generator.yml")',
+                      'track_used(".github1/workflows1.1/Video generator1.1.1.yml")',
+                  )
+              return text
+
+          stage = root / "_migration_stage"
+          if stage.exists():
+              shutil.rmtree(stage)
+          stage.mkdir(parents=True)
+
+          for old_rel, new_rel in FILE_MAP.items():
+              src = root / old_rel
+              dst = stage / new_rel
+              dst.parent.mkdir(parents=True, exist_ok=True)
+              if src.exists():
+                  if src.suffix == ".ttf":
+                      shutil.copy2(src, dst)
+                  else:
+                      raw = src.read_text(encoding="utf-8-sig", errors="replace")
+                      dst.write_text(rewrite_code(raw, new_rel), encoding="utf-8")
+              else:
+                  if dst.suffix == ".py":
+                      dst.write_text("# package init\n", encoding="utf-8")
+
+          for item in root.iterdir():
+              if item.name in {".git", "_migration_stage"}:
+                  continue
+              if item.name == ".github":
+                  for sub in item.rglob("*"):
+                      if sub.is_file() and sub.name not in {"code_setup.yml", "video_generator.yml"}:
+                          sub.unlink()
+                  continue
+              if item.is_dir():
+                  shutil.rmtree(item)
+              else:
+                  item.unlink()
+
+          for item in stage.iterdir():
+              shutil.move(str(item), str(root / item.name))
+          shutil.rmtree(stage)
+
+          print("✅ All Python files updated with full code & numbered paths:", len(FILE_MAP))
+          PY
+
+      - name: "💾 Commit & Push Numbered Repo to GitHub"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          git config user.name "Sawaj Studio Bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add -A
+          if ! git diff --staged --quiet; then
+            git commit -m "feat: apply numbered folder structure and update all python code"
+            git pull --rebase --autostash || true
+            git push
+          else
+            echo "Repository already up to date."
+          fi
