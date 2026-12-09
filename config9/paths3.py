@@ -22,10 +22,9 @@ def track_used(rel_path: str) -> None:
                 for line in USED_LOG.read_text(encoding="utf-8").splitlines()
                 if line.strip()
             }
-        normalized = rel_path.replace("\", "/").lstrip("./")
+        normalized = rel_path.replace("\\", "/").lstrip("./")
         if normalized and normalized not in existing:
             with USED_LOG.open("a", encoding="utf-8") as handle:
-                handle.write(normalized + "
-")
+                handle.write(normalized + "\n")
     except Exception:
         pass

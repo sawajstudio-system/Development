@@ -30,39 +30,22 @@ def generate_script_bundle(hadith_data: dict, mode: str = "story") -> dict:
     word_target = seg_count * 15
 
     prompt = (
-        "You are an Islamic content scriptwriter for Hindi-speaking audiences.
-"
-        f"Source Hadith/Verse ({ref}):
-"
-        f"Arabic: {ar_src}
-"
-        f"English: {en_src}
-
-"
-        "Return ONLY valid JSON with these exact keys:
-"
-        "{
-"
-        '  "intro_hi": "Short engaging Hindi hook (1 sentence)",
-'
-        '  "intro_en": "Short English title",
-'
-        '  "intro_ar": "بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ",
-'
-        f'  "hindi_narration": "Natural, warm Hindi voiceover explaining the meaning and lesson in about {word_target} words.",
-'
-        '  "segments": [
-'
-        '    {"ar": "Short Arabic phrase", "hi": "छोटा हिंदी वाक्यांश", "en": "Short English phrase"}
-'
-        "  ],
-"
-        '  "outro_hi": "Short reflective Hindi closing line",
-'
-        '  "cta_hi": "Short Hindi call to action like channel subscribe and share"
-'
-        "}
-"
+        "You are an Islamic content scriptwriter for Hindi-speaking audiences.\n"
+        f"Source Hadith/Verse ({ref}):\n"
+        f"Arabic: {ar_src}\n"
+        f"English: {en_src}\n\n"
+        "Return ONLY valid JSON with these exact keys:\n"
+        "{\n"
+        '  "intro_hi": "Short engaging Hindi hook (1 sentence)",\n'
+        '  "intro_en": "Short English title",\n'
+        '  "intro_ar": "بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ",\n'
+        f'  "hindi_narration": "Natural, warm Hindi voiceover explaining the meaning and lesson in about {word_target} words.",\n'
+        '  "segments": [\n'
+        '    {"ar": "Short Arabic phrase", "hi": "छोटा हिंदी वाक्यांश", "en": "Short English phrase"}\n'
+        "  ],\n"
+        '  "outro_hi": "Short reflective Hindi closing line",\n'
+        '  "cta_hi": "Short Hindi call to action like channel subscribe and share"\n'
+        "}\n"
         f'Make sure "segments" has {seg_count} items, each concise (3 to 6 words per language).'
     )
 

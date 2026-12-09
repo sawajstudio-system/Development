@@ -109,11 +109,7 @@ def render_complete_video(
 
     concat_list = TEMP_DIR / f"{prefix}_concat.txt"
     concat_list.write_text(
-        f"file '{intro_mp4}'
-file '{body_mp4}'
-file '{outro_mp4}'
-file '{cta_mp4}'
-",
+        f"file '{intro_mp4}'\nfile '{body_mp4}'\nfile '{outro_mp4}'\nfile '{cta_mp4}'\n",
         encoding="utf-8",
     )
     subprocess.run(
