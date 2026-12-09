@@ -14,12 +14,13 @@ from ai_text6.base2 import generate_script_bundle
 from gdrive_upload15.gdrive_upload_worker5 import upload_to_gdrive
 from engine12.ffmpeg_render_worker5 import probe_duration
 
-# 1. VOICE & AUDIO
+# 1. BULLETPROOF VOICE (ElevenLabs -> gTTS -> Edge-TTS)
 def generate_premium_voice(text):
     out_path = TEMP_DIR / "voiceover.mp3"
     el_key = os.getenv("ELEVENLABS_API_KEY")
     el_voice = os.getenv("ELEVENLABS_VOICE_ID", "21m00Tcm4TlvDq8ikWAM")
     
+    # Try 1: ElevenLabs (Best Quality)
     if el_key:
         try:
             url = f"https://api.elevenlabs.io/v1/text-to-speech/{el_voice}"
@@ -28,14 +29,37 @@ def generate_premium_voice(text):
             res = requests.post(url, json=data, headers=headers, timeout=60)
             if res.status_code == 200:
                 out_path.write_bytes(res.content)
+                print("✅ ElevenLabs Voice Generated")
                 return str(out_path)
-        except Exception: pass
+            else:
+                print(f"⚠️ ElevenLabs Failed: {res.text}")
+        except Exception as e:
+            print(f"⚠️ ElevenLabs Error: {e}")
 
-    async def _synth():
-        communicate = edge_tts.Communicate(text, "hi-IN-MadhurNeural")
-        await communicate.save(str(out_path))
-    asyncio.run(_synth())
-    return str(out_path)
+    # Try 2: Google TTS (Highly Reliable)
+    try:
+        print("Trying Google TTS...")
+        from gtts import gTTS
+        tts = gTTS(text=text, lang='hi', slow=False)
+        tts.save(str(out_path))
+        print("✅ Google TTS Voice Generated")
+        return str(out_path)
+    except Exception as e:
+        print(f"⚠️ Google TTS Error: {e}")
+
+    # Try 3: Edge-TTS (Often blocked on GitHub)
+    try:
+        print("Trying Edge TTS...")
+        async def _synth():
+            communicate = edge_tts.Communicate(text, "hi-IN-MadhurNeural")
+            await communicate.save(str(out_path))
+        asyncio.run(_synth())
+        print("✅ Edge TTS Voice Generated")
+        return str(out_path)
+    except Exception as e:
+        print(f"⚠️ Edge TTS Error: {e}")
+        
+    raise RuntimeError("❌ All TTS methods failed. Please check your API Keys.")
 
 def download_bgm():
     bgm_url = "https://cdn.pixabay.com/download/audio/2022/03/15/audio_c8c8a73467.mp3" 
@@ -49,7 +73,7 @@ def download_bgm():
     except Exception:
         return None
 
-# 2. BACKGROUND (Cinematic Pexels/Pixabay)
+# 2. BACKGROUND (Cinematic Pexels)
 def fetch_premium_stock_video():
     out_path = TEMP_DIR / "stock_video.mp4"
     queries = ["mosque night cinematic", "islamic calligraphy", "quran on stand", "muslim praying", "nature islamic"]
@@ -73,9 +97,9 @@ def fetch_premium_stock_video():
         except Exception: pass
     raise RuntimeError("Stock video failed.")
 
-# 3. APPLE/NETFLIX STYLE CARDS (Minimalist)
+# 3. APPLE/NETFLIX STYLE CARDS
 def create_dynamic_card(title, subtitle, filename, style_type):
-    bg = (10, 10, 12) # Dark theme
+    bg = (10, 10, 12)
     img = Image.new("RGB", (1080, 1920), bg)
     draw = ImageDraw.Draw(img)
     try:
@@ -104,11 +128,10 @@ def create_dynamic_ass(segments, audio_duration):
     ass_path = TEMP_DIR / "dynamic_text.ass"
     header = "[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1920\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Default,Montserrat-Bold,65,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,2,0,5,10,10,10,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
     
-    # Color Palettes for Netflix/Apple vibe
     colors = [
-        ("&H00FF00&", "&H9314FF&", "&H00D7FF&"), # Green, Pink, Yellow
-        ("&HFFFF00&", "&HFF00FF&", "&H00FFFF&"), # Cyan, Magenta, Yellow
-        ("&H00A5FF&", "&HFF7F50&", "&H00FF7F&")  # Orange, Coral, Green
+        ("&H00FF00&", "&H9314FF&", "&H00D7FF&"), 
+        ("&HFFFF00&", "&HFF00FF&", "&H00FFFF&"), 
+        ("&H00A5FF&", "&HFF7F50&", "&H00FF7F&")  
     ]
 
     with open(ass_path, "w", encoding="utf-8") as f:
@@ -124,13 +147,11 @@ def create_dynamic_ass(segments, audio_duration):
             s_str = f"0:{int(start_time//60):02d}:{start_time%60:05.2f}"
             e_str = f"0:{int(end_time//60):02d}:{end_time%60:05.2f}"
             
-            # Sirf 2 shabd
             ar = " ".join(seg.get("ar", "").split()[:2])
             hi = " ".join(seg.get("hi", "").split()[:2])
             en = " ".join(seg.get("en", "").split()[:2])
             
             c = colors[i % len(colors)]
-            # \fad(200,200) se text smooth fade-in hoga
             text = f"{{\\fad(200,200)\\c{c[0]}}}● {ar}\\N{{\\fad(200,200)\\c{c[1]}}}● {hi}\\N{{\\fad(200,200)\\c{c[2]}}}● {en}"
             
             f.write(f"Dialogue: 0,{s_str},{e_str},Default,,0,0,0,,{text}\n")
@@ -159,10 +180,8 @@ def run_production(mode="story"):
     ass_file = create_dynamic_ass(segs, audio_dur)
     final_out = TEMP_DIR / f"{mode}_final_output.mp4"
     
-    # CINEMATIC FFMPEG (Color Grading, Smooth Fade, BGM Mix)
     cmd = [
         "ffmpeg", "-y",
-        # Inputs: 0=Intro, 1=Main, 2=Outro, 3=CTA, 4=Voice, 5=BGM
         "-loop", "1", "-t", "3", "-i", intro_img,
         "-stream_loop", "-1", "-i", stock_vid,
         "-loop", "1", "-t", "3", "-i", outro_img,
@@ -170,14 +189,11 @@ def run_production(mode="story"):
         "-i", voice_path,
         "-stream_loop", "-1", "-i", bgm_path,
         "-filter_complex",
-        # 1. Video scale, color grade, and fade in/out
         f"[1:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,eq=contrast=1.1:saturation=1.2,trim=duration={audio_dur},subtitles={ass_file}:fontsdir=fonts[main_text];"
         "[0:v]scale=1080:1920,fade=t=in:st=0:d=1,fade=t=out:st=2:d=1[intro];"
         "[2:v]scale=1080:1920,fade=t=in:st=0:d=1,fade=t=out:st=2:d=1[outro];"
         "[3:v]scale=1080:1920,fade=t=in:st=0:d=1,fade=t=out:st=2:d=1[cta];"
-        # 2. Concat video
         "[intro][main_text][outro][cta]concat=n=4:v=1:a=0[v];"
-        # 3. Audio Mixing (Voice + 15% Volume BGM)
         "[5:a]volume=0.15[bgm];"
         "[4:a][bgm]amix=inputs=2:duration=first[aout]",
         "-map", "[v]", "-map", "[aout]",
@@ -188,7 +204,6 @@ def run_production(mode="story"):
     try: upload_to_gdrive(str(final_out), mode)
     except Exception: pass
         
-    # History update (No duplicates)
     try:
         history_file = Path("engine12/state12.1/used_history1.json")
         used = []
