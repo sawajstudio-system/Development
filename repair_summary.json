@@ -2,14 +2,7 @@
   "applied": true,
   "init_files_created": [],
   "scaffold_archived": [],
-  "files_patched": [
-    ".gitignore",
-    "tts_voice25/edge_tts_fetching2.py",
-    "stock_media23/pollinations_fetching8.py",
-    "stock_media23/pexels_video_fetching5.py",
-    "stock_media23/pixabay_video_fetching7.py",
-    "engine12/ffmpeg_render_worker5.py"
-  ],
+  "files_patched": [],
   "syntax_errors": [],
   "total_files_audited": 138
 }
