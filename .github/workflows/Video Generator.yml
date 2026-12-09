@@ -1,0 +1,85 @@
+name: "🎥 Netflix-Level Video Generator"
+
+on:
+  workflow_dispatch:
+    inputs:
+      video_mode:
+        description: "Mode"
+        type: choice
+        required: true
+        default: "story"
+        options: ["story", "short", "long"]
+
+permissions:
+  contents: write
+
+jobs:
+  build_video:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      VIDEO_MODE: ${{ inputs.video_mode }}
+      PYTHONPATH: "${{ github.workspace }}"
+      # Telegram
+      TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_API_REPORT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_API_REPORT_CHAT_ID }}
+      # AI Keys
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+      ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+      ELEVENLABS_VOICE_ID: ${{ secrets.ELEVENLABS_VOICE_ID }}
+      PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+      PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+      # GDrive
+      GDRIVE_CLIENT_ID: ${{ secrets.GDRIVE_CLIENT_ID }}
+      GDRIVE_CLIENT_SECRET: ${{ secrets.GDRIVE_CLIENT_SECRET }}
+      GDRIVE_REFRESH_TOKEN: ${{ secrets.GDRIVE_REFRESH_TOKEN }}
+      GDRIVE_F_STORY_ID: ${{ secrets.GDRIVE_F_STORY_ID }}
+      GDRIVE_F_SHORT_ID: ${{ secrets.GDRIVE_F_SHORT_ID }}
+      GDRIVE_F_LONG_ID: ${{ secrets.GDRIVE_F_LONG_ID }}
+
+    steps:
+      - name: "📥 Checkout Repository"
+        uses: actions/checkout@v4
+
+      - name: "🐍 Setup Python 3.11"
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: "⚙️ Install FFmpeg"
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ffmpeg >/dev/null
+
+      - name: "📦 Install Python Libraries"
+        run: |
+          python -m pip install --upgrade pip
+          pip install --quiet requests Pillow edge-tts google-api-python-client google-auth-oauthlib
+
+      - name: "🎬 Run Cinematic Pipeline"
+        run: |
+          python -c "from engine12.production_pipeline import run_production; import os; run_production(os.getenv('VIDEO_MODE'))"
+
+      - name: "📨 Send Video to Telegram"
+        if: ${{ !cancelled() }}
+        run: |
+          if [ -z "${TELEGRAM_TOKEN:-}" ] || [ -z "${TELEGRAM_CHAT_ID:-}" ]; then exit 0; fi
+          shopt -s nullglob
+          for mp4 in engine12/temp/*_final_output.mp4; do
+            [ -s "$mp4" ] || continue
+            curl -fsS --max-time 300 -X POST "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendVideo" \
+              -F "chat_id=${TELEGRAM_CHAT_ID}" \
+              -F "caption=🍿 Cinematic $(basename "$mp4") | Sawaj Studio" \
+              -F "supports_streaming=true" \
+              -F "video=@${mp4}"
+          done
+
+      - name: "💾 Save Anti-Duplicate History"
+        run: |
+          if [ -f "engine12/state12.1/used_history1.json" ]; then
+            git config user.name "Sawaj Studio Bot"
+            git config user.email "bot@users.noreply.github.com"
+            git add -f engine12/state12.1/used_history1.json
+            git diff --staged --quiet || (git commit -m "chore: update history" && git push)
+          fi
