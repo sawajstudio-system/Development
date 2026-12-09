@@ -1,0 +1,177 @@
+name: "🛠️ 1. Auto-Create, Fix & Download Fonts"
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  fix_project:
+    runs-on: ubuntu-latest
+    steps:
+      - name: "📥 Checkout Repository"
+        uses: actions/checkout@v4
+
+      - name: "🔤 Download All Free Premium Fonts"
+        run: |
+          mkdir -p fonts
+          echo "Downloading Fonts..."
+          wget -q -O fonts/NotoSansDevanagari-Bold.ttf "https://github.com/googlefonts/noto-fonts/raw/main/hinted/ttf/NotoSansDevanagari/NotoSansDevanagari-Bold.ttf"
+          wget -q -O fonts/Montserrat-Bold.ttf "https://github.com/google/fonts/raw/main/ofl/montserrat/Montserrat-Bold.ttf"
+          wget -q -O fonts/NotoNaskhArabic-Bold.ttf "https://github.com/googlefonts/noto-fonts/raw/main/hinted/ttf/NotoNaskhArabic/NotoNaskhArabic-Bold.ttf"
+          wget -q -O fonts/NotoSansArabic-Bold.ttf "https://github.com/googlefonts/noto-fonts/raw/main/hinted/ttf/NotoSansArabic/NotoSansArabic-Bold.ttf"
+          wget -q -O fonts/NotoSans-Bold.ttf "https://github.com/googlefonts/noto-fonts/raw/main/hinted/ttf/NotoSans/NotoSans-Bold.ttf"
+
+      - name: "🛠️ Create Premium Dynamic Pipeline"
+        run: |
+          cat << 'EOF' > engine12/production_pipeline.py
+          import os
+          import subprocess
+          import requests
+          import asyncio
+          import edge_tts
+          from pathlib import Path
+          from PIL import Image, ImageDraw, ImageFont
+          from config9.paths3 import TEMP_DIR
+          from islamic_data18.get_hadith_fetching3 import fetch_daily_islamic_content
+          from ai_text6.base2 import generate_script_bundle
+          from gdrive_upload15.gdrive_upload_worker5 import upload_to_gdrive
+          from engine12.ffmpeg_render_worker5 import probe_duration
+
+          def generate_premium_voice(text):
+              out_path = TEMP_DIR / "voiceover.mp3"
+              el_key = os.getenv("ELEVENLABS_API_KEY")
+              el_voice = os.getenv("ELEVENLABS_VOICE_ID", "21m00Tcm4TlvDq8ikWAM")
+              
+              if el_key:
+                  try:
+                      url = f"https://api.elevenlabs.io/v1/text-to-speech/{el_voice}"
+                      headers = {"Accept": "audio/mpeg", "Content-Type": "application/json", "xi-api-key": el_key}
+                      data = {"text": text, "model_id": "eleven_multilingual_v2"}
+                      res = requests.post(url, json=data, headers=headers, timeout=60)
+                      if res.status_code == 200:
+                          out_path.write_bytes(res.content)
+                          return str(out_path)
+                  except Exception as e:
+                      print("ElevenLabs Error:", e)
+
+              print("Falling back to Edge-TTS...")
+              async def _synth():
+                  communicate = edge_tts.Communicate(text, "hi-IN-MadhurNeural")
+                  await communicate.save(str(out_path))
+              asyncio.run(_synth())
+              return str(out_path)
+
+          def fetch_premium_stock_video():
+              out_path = TEMP_DIR / "stock_video.mp4"
+              api_key = os.getenv("PEXELS_API_KEY")
+              headers = {"Authorization": api_key}
+              url = "https://api.pexels.com/videos/search?query=mosque+islamic+architecture&orientation=portrait&per_page=3"
+              resp = requests.get(url, headers=headers, timeout=30)
+              if resp.status_code == 200:
+                  videos = resp.json().get("videos", [])
+                  for vid in videos:
+                      for vfile in vid.get("video_files", []):
+                          if vfile.get("width", 0) >= 1080:
+                              v_resp = requests.get(vfile["link"], stream=True)
+                              with open(out_path, 'wb') as f:
+                                  for chunk in v_resp.iter_content(chunk_size=1024*1024):
+                                      f.write(chunk)
+                              return str(out_path)
+              raise RuntimeError("Pexels stock video failed.")
+
+          def create_image_card(title, subtitle, filename):
+              img = Image.new("RGB", (1080, 1920), (15, 23, 42))
+              draw = ImageDraw.Draw(img)
+              try:
+                  f_title = ImageFont.truetype("fonts/NotoSansDevanagari-Bold.ttf", 80)
+                  f_sub = ImageFont.truetype("fonts/Montserrat-Bold.ttf", 50)
+              except:
+                  f_title = f_sub = ImageFont.load_default()
+              draw.text((540, 800), title, font=f_title, fill=(255, 215, 0), anchor="mm")
+              draw.text((540, 950), subtitle, font=f_sub, fill=(255, 255, 255), anchor="mm")
+              path = TEMP_DIR / filename
+              img.save(path)
+              return str(path)
+
+          def create_dynamic_ass(segments, audio_duration):
+              ass_path = TEMP_DIR / "dynamic_text.ass"
+              header = "[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1920\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Default,Montserrat-Bold,55,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,3,0,5,10,10,10,1\nStyle: Arabic,NotoNaskhArabic-Bold,65,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,3,0,5,10,10,10,1\nStyle: Hindi,NotoSansDevanagari-Bold,60,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,3,0,5,10,10,10,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+              
+              with open(ass_path, "w", encoding="utf-8") as f:
+                  f.write(header)
+                  num_segs = len(segments)
+                  if num_segs == 0: return str(ass_path)
+                  
+                  time_per_seg = audio_duration / num_segs
+                  start_time = 3.0 # Intro 3 seconds
+                  
+                  for seg in segments:
+                      end_time = start_time + time_per_seg
+                      s_str = f"0:{int(start_time//60):02d}:{start_time%60:05.2f}"
+                      e_str = f"0:{int(end_time//60):02d}:{end_time%60:05.2f}"
+                      
+                      ar = " ".join(seg.get("ar", "").split()[:2])
+                      hi = " ".join(seg.get("hi", "").split()[:2])
+                      en = " ".join(seg.get("en", "").split()[:2])
+                      
+                      text = f"{{\\c&H00FF00&}}● {ar}\\N{{\\c&H9314FF&}}● {hi}\\N{{\\c&H00D7FF&}}● {en}"
+                      
+                      f.write(f"Dialogue: 0,{s_str},{e_str},Default,,0,0,0,,{text}\n")
+                      start_time = end_time
+              return str(ass_path)
+
+          def run_production(mode="story"):
+              TEMP_DIR.mkdir(parents=True, exist_ok=True)
+              
+              content = fetch_daily_islamic_content(set())
+              script = generate_script_bundle(content, mode)
+              segs = script.get("segments", [])[:3]
+              
+              voice_path = generate_premium_voice(script.get("hindi_narration", ""))
+              audio_dur = probe_duration(voice_path)
+              if audio_dur < 5: audio_dur = 15.0
+              
+              stock_vid = fetch_premium_stock_video()
+              
+              intro_img = create_image_card("Sawaj Studio", "Daily Islamic Wisdom", "intro.jpg")
+              outro_img = create_image_card("JazakAllah Khair", "Share this video", "outro.jpg")
+              cta_img = create_image_card("Subscribe Now", "@SawajStudio", "cta.jpg")
+              
+              ass_file = create_dynamic_ass(segs, audio_dur)
+              
+              final_out = TEMP_DIR / f"{mode}_final_output.mp4"
+              
+              cmd = [
+                  "ffmpeg", "-y",
+                  "-loop", "1", "-t", "3", "-i", intro_img,
+                  "-stream_loop", "-1", "-i", stock_vid,
+                  "-loop", "1", "-t", "3", "-i", outro_img,
+                  "-loop", "1", "-t", "3", "-i", cta_img,
+                  "-i", voice_path,
+                  "-filter_complex",
+                  f"[1:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,trim=duration={audio_dur},subtitles={ass_file}:fontsdir=fonts[main_text];"
+                  "[0:v]scale=1080:1920,format=yuv420p[intro];"
+                  "[2:v]scale=1080:1920,format=yuv420p[outro];"
+                  "[3:v]scale=1080:1920,format=yuv420p[cta];"
+                  "[intro][main_text][outro][cta]concat=n=4:v=1:a=0[v]",
+                  "-map", "[v]", "-map", "4:a",
+                  "-c:v", "libx264", "-preset", "fast", "-crf", "20", "-c:a", "aac", "-shortest", str(final_out)
+              ]
+              subprocess.run(cmd, check=True)
+              
+              try:
+                  upload_to_gdrive(str(final_out), mode)
+              except Exception:
+                  pass
+              return str(final_out)
+          EOF
+
+      - name: "💾 Commit Fonts and Code"
+        run: |
+          git config user.name "Sawaj Studio Bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add fonts/ engine12/production_pipeline.py
+          git commit -m "feat: Added permanent fonts and fixed yaml syntax for dynamic text" || echo "No changes"
+          git push
