@@ -1,4 +1,4 @@
-name: "🛠️ 1. Auto-Create, Fix & Download Fonts"
+name: "🛠️ 1. Auto-Create & Fix Project Files"
 
 on:
   workflow_dispatch:
@@ -106,28 +106,16 @@ jobs:
 
           def create_dynamic_ass(segments, audio_duration):
               ass_path = TEMP_DIR / "dynamic_text.ass"
-              # ASS uses Fontname, so it will pick up from the fonts folder directly
-              header = """[Script Info]
-ScriptType: v4.00+
-PlayResX: 1080
-PlayResY: 1920
-
-[V4+ Styles]
-Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,Montserrat-Bold,55,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,3,0,5,10,10,10,1
-Style: Arabic,NotoNaskhArabic-Bold,65,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,3,0,5,10,10,10,1
-Style: Hindi,NotoSansDevanagari-Bold,60,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,3,0,5,10,10,10,1
-
-[Events]
-Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
-"""
+              # YAML Syntax Error Fix: Using single string with \n instead of triple quotes
+              header = "[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1920\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Default,Montserrat-Bold,55,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,3,0,5,10,10,10,1\nStyle: Arabic,NotoNaskhArabic-Bold,65,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,3,0,5,10,10,10,1\nStyle: Hindi,NotoSansDevanagari-Bold,60,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,3,0,5,10,10,10,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+              
               with open(ass_path, "w", encoding="utf-8") as f:
                   f.write(header)
                   num_segs = len(segments)
                   if num_segs == 0: return str(ass_path)
                   
                   time_per_seg = audio_duration / num_segs
-                  start_time = 3.0 # Intro 3 seconds
+                  start_time = 3.0
                   
                   for seg in segments:
                       end_time = start_time + time_per_seg
@@ -138,7 +126,6 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                       hi = " ".join(seg.get("hi", "").split()[:2])
                       en = " ".join(seg.get("en", "").split()[:2])
                       
-                      # Combining text with different styles in one line for the block
                       text = f"{{\\c&H00FF00&}}● {ar}\\N{{\\c&H9314FF&}}● {hi}\\N{{\\c&H00D7FF&}}● {en}"
                       
                       f.write(f"Dialogue: 0,{s_str},{e_str},Default,,0,0,0,,{text}\n")
@@ -196,5 +183,5 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
           git config user.name "Sawaj Studio Bot"
           git config user.email "bot@users.noreply.github.com"
           git add fonts/ engine12/production_pipeline.py ai_text6/__init__.py
-          git commit -m "feat: Added premium fonts to repo and dynamic text pipeline" || echo "No changes"
+          git commit -m "feat: Added premium fonts to repo and fixed yaml syntax" || echo "No changes"
           git push
