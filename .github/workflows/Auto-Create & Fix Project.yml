@@ -1,4 +1,4 @@
-name: "🛠️ 1. Auto-Create & Fix Project Files"
+name: "🛠️ 1. Auto-Create, Fix & Download Fonts"
 
 on:
   workflow_dispatch:
@@ -13,11 +13,25 @@ jobs:
       - name: "📥 Checkout Repository"
         uses: actions/checkout@v4
 
+      - name: "🔤 Download All Free Premium Fonts"
+        run: |
+          mkdir -p fonts
+          echo "Downloading Hindi Fonts..."
+          wget -q -O fonts/NotoSansDevanagari-Bold.ttf "https://github.com/googlefonts/noto-fonts/raw/main/hinted/ttf/NotoSansDevanagari/NotoSansDevanagari-Bold.ttf"
+          wget -q -O fonts/Mukta-Bold.ttf "https://github.com/google/fonts/raw/main/ofl/mukta/Mukta-Bold.ttf"
+          
+          echo "Downloading Arabic Fonts..."
+          wget -q -O fonts/NotoNaskhArabic-Bold.ttf "https://github.com/googlefonts/noto-fonts/raw/main/hinted/ttf/NotoNaskhArabic/NotoNaskhArabic-Bold.ttf"
+          wget -q -O fonts/NotoSansArabic-Bold.ttf "https://github.com/googlefonts/noto-fonts/raw/main/hinted/ttf/NotoSansArabic/NotoSansArabic-Bold.ttf"
+          
+          echo "Downloading English Fonts..."
+          wget -q -O fonts/Montserrat-Bold.ttf "https://github.com/google/fonts/raw/main/ofl/montserrat/Montserrat-Bold.ttf"
+          wget -q -O fonts/Oswald-Bold.ttf "https://github.com/google/fonts/raw/main/ofl/oswald/Oswald-Bold.ttf"
+
       - name: "🛠️ Create Premium Dynamic Pipeline"
         run: |
           echo 'from ai_text6.base2 import generate_script_bundle' > ai_text6/__init__.py
           
-          echo "Creating engine12/production_pipeline.py (Dynamic Text Version)..."
           cat << 'EOF' > engine12/production_pipeline.py
           import os
           import subprocess
@@ -81,7 +95,7 @@ jobs:
               draw = ImageDraw.Draw(img)
               try:
                   f_title = ImageFont.truetype("fonts/NotoSansDevanagari-Bold.ttf", 80)
-                  f_sub = ImageFont.truetype("fonts/NotoSans-Bold.ttf", 50)
+                  f_sub = ImageFont.truetype("fonts/Montserrat-Bold.ttf", 50)
               except:
                   f_title = f_sub = ImageFont.load_default()
               draw.text((540, 800), title, font=f_title, fill=(255, 215, 0), anchor="mm")
@@ -92,6 +106,7 @@ jobs:
 
           def create_dynamic_ass(segments, audio_duration):
               ass_path = TEMP_DIR / "dynamic_text.ass"
+              # ASS uses Fontname, so it will pick up from the fonts folder directly
               header = """[Script Info]
 ScriptType: v4.00+
 PlayResX: 1080
@@ -99,7 +114,9 @@ PlayResY: 1920
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,NotoSans-Bold,55,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,3,0,5,10,10,10,1
+Style: Default,Montserrat-Bold,55,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,3,0,5,10,10,10,1
+Style: Arabic,NotoNaskhArabic-Bold,65,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,3,0,5,10,10,10,1
+Style: Hindi,NotoSansDevanagari-Bold,60,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,3,0,5,10,10,10,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -114,17 +131,14 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                   
                   for seg in segments:
                       end_time = start_time + time_per_seg
-                      # Format: H:MM:SS.cs
                       s_str = f"0:{int(start_time//60):02d}:{start_time%60:05.2f}"
                       e_str = f"0:{int(end_time//60):02d}:{end_time%60:05.2f}"
                       
-                      # Force 2 words max
                       ar = " ".join(seg.get("ar", "").split()[:2])
                       hi = " ".join(seg.get("hi", "").split()[:2])
                       en = " ".join(seg.get("en", "").split()[:2])
                       
-                      # Colors in ASS (BGR format)
-                      # Green: &H00FF00&, Pink: &H9314FF&, Yellow: &H00D7FF&
+                      # Combining text with different styles in one line for the block
                       text = f"{{\\c&H00FF00&}}● {ar}\\N{{\\c&H9314FF&}}● {hi}\\N{{\\c&H00D7FF&}}● {en}"
                       
                       f.write(f"Dialogue: 0,{s_str},{e_str},Default,,0,0,0,,{text}\n")
@@ -136,13 +150,11 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
               
               content = fetch_daily_islamic_content(set())
               script = generate_script_bundle(content, mode)
-              
-              # Ensure exactly 3 segments for timing
               segs = script.get("segments", [])[:3]
               
               voice_path = generate_premium_voice(script.get("hindi_narration", ""))
               audio_dur = probe_duration(voice_path)
-              if audio_dur < 5: audio_dur = 15.0 # Safeguard
+              if audio_dur < 5: audio_dur = 15.0
               
               stock_vid = fetch_premium_stock_video()
               
@@ -154,7 +166,6 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
               
               final_out = TEMP_DIR / f"{mode}_final_output.mp4"
               
-              # FFMPEG Command with ASS Subtitles
               cmd = [
                   "ffmpeg", "-y",
                   "-loop", "1", "-t", "3", "-i", intro_img,
@@ -180,10 +191,10 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
               return str(final_out)
           EOF
 
-      - name: "💾 Commit and Push Changes"
+      - name: "💾 Commit Fonts and Code to Repository"
         run: |
           git config user.name "Sawaj Studio Bot"
           git config user.email "bot@users.noreply.github.com"
-          git add .
-          git commit -m "feat: Dynamic 3-language text with max 2 words per line" || echo "No changes"
+          git add fonts/ engine12/production_pipeline.py ai_text6/__init__.py
+          git commit -m "feat: Added premium fonts to repo and dynamic text pipeline" || echo "No changes"
           git push
