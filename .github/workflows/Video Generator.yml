@@ -61,19 +61,8 @@ jobs:
         run: |
           python -c "from engine12.production_pipeline import run_production; import os; run_production(os.getenv('VIDEO_MODE'))"
 
-      - name: "📨 Send Video to Telegram"
-        if: ${{ !cancelled() }}
-        run: |
-          if [ -z "${TELEGRAM_TOKEN:-}" ] || [ -z "${TELEGRAM_CHAT_ID:-}" ]; then exit 0; fi
-          shopt -s nullglob
-          for mp4 in engine12/temp/*_final_output.mp4; do
-            [ -s "$mp4" ] || continue
-            curl -fsS --max-time 300 -X POST "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendVideo" \
-              -F "chat_id=${TELEGRAM_CHAT_ID}" \
-              -F "caption=🍿 Cinematic $(basename "$mp4") | Sawaj Studio" \
-              -F "supports_streaming=true" \
-              -F "video=@${mp4}"
-          done
+      # --- यहाँ से Telegram वीडियो भेजने वाला स्टेप हटा दिया गया है ---
+      # क्योंकि Python स्क्रिप्ट खुद ही GDrive लिंक Telegram पर भेज रही है।
 
       - name: "💾 Save Anti-Duplicate History"
         run: |
