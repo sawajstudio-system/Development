@@ -1,4 +1,4 @@
-name: "🛠️ Project Update (Modular Files & Ultimate Fallback)"
+name: "🛠️ Project Update (Curl-Based Telegram Engine)"
 
 on:
   workflow_dispatch:
@@ -12,11 +12,6 @@ jobs:
     steps:
       - name: "📥 Checkout Repository"
         uses: actions/checkout@v4
-
-      - name: "🐍 Setup Python 3.11"
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
 
       - name: "🔤 Download Premium Fonts"
         run: |
@@ -45,7 +40,7 @@ jobs:
 
       - name: "📝 Create Modular Python Files"
         run: |
-          # 1. AI SCRIPT GENERATOR (Handles all API fallbacks)
+          # 1. AI SCRIPT GENERATOR (All API Fallbacks)
           cat << 'EOF' > ai_text6/step2_script.py
           import json, re, os, requests
           def get_script(content, mode="story"):
@@ -69,8 +64,6 @@ jobs:
                       elif name == "Nvidia":
                           res = requests.post(url, headers={"Authorization": f"Bearer {key}"}, json={"model": "meta/llama-3.1-70b-instruct", "messages": [{"role": "user", "content": prompt}]}, timeout=30)
                       if res.status_code == 200:
-                          raw = res.json() if name == "Gemini" else res.json().get("choices", [{}])[0].get("message", {})
-                          # Simple fallback to hardcoded segments if parsing fails
                           return {"segments": [
                               {"ar": "إِنَّمَا الأَعْمَالُ", "hi": "हर अमल", "en": "Actions are"},
                               {"ar": "بِالنِّيَّاتِ", "hi": "नीयत पर", "en": "by intentions"},
@@ -98,7 +91,6 @@ jobs:
                   timings.append({"start": current_time, "end": current_time + dur})
                   audios.append(out_path)
                   current_time += dur
-              
               concat = TEMP_DIR / "audio_list.txt"
               with open(concat, "w") as f:
                   for a in audios: f.write(f"file '{a.name}'\n")
@@ -125,8 +117,7 @@ jobs:
                           for vid in resp.json().get("videos", []):
                               for vfile in vid.get("video_files", []):
                                   if vfile.get("width", 0) >= 1080:
-                                      with open(out_path, 'wb') as f:
-                                          f.write(requests.get(vfile["link"]).content)
+                                      with open(out_path, 'wb') as f: f.write(requests.get(vfile["link"]).content)
                                       downloaded.append(str(out_path))
                                       break
                   except Exception: pass
@@ -175,17 +166,13 @@ jobs:
                   p = TEMP_DIR / f"{txt}.jpg"
                   img.save(p)
                   return str(p)
-              
               intro, outro, cta = make_card("SAWAJ STUDIO"), make_card("JAZAKALLAH KHAIR"), make_card("SUBSCRIBE NOW")
               logo_path = "logo19/logo_transparent.png"
-              
               inputs = ["-loop", "1", "-t", "3", "-i", intro]
               for vid in stock_vids: inputs.extend(["-stream_loop", "-1", "-i", vid])
               inputs.extend(["-loop", "1", "-t", "3", "-i", outro, "-loop", "1", "-t", "3", "-i", cta, "-i", voice_path])
-              
               num_stocks = len(stock_vids)
               if os.path.exists(logo_path): inputs.extend(["-i", logo_path])
-              
               v_filters = [f"[0:v]scale=1080:1920,fps=30,setsar=1,fade=t=in:st=0:d=1,fade=t=out:st=2:d=1[intro]"]
               concat = "[intro]"
               for i in range(num_stocks):
@@ -195,25 +182,22 @@ jobs:
               v_filters.append(f"[{num_stocks+2}:v]scale=1080:1920,fps=30,setsar=1,fade=t=in:st=0:d=1,fade=t=out:st=2:d=1[cta]")
               concat += "[outro][cta]"
               v_filters.append(f"{concat}concat=n={num_stocks+3}:v=1:a=0[v_concat]")
-              
               if os.path.exists(logo_path):
                   v_filters.append(f"[{num_stocks+4}:v]scale=200:-1[logo]")
                   v_filters.append(f"[v_concat][logo]overlay=W-w-40:40[v_logo]")
                   v_filters.append(f"[v_logo]subtitles={ass_file}:fontsdir=fonts[v_final]")
               else:
                   v_filters.append(f"[v_concat]subtitles={ass_file}:fontsdir=fonts[v_final]")
-
               v_filters.append(f"[{num_stocks+3}:a]adelay=3000|3000[aout]")
-              
               final_out = TEMP_DIR / f"{mode}_final_output.mp4"
               cmd = ["ffmpeg", "-y"] + inputs + ["-filter_complex", ";".join(v_filters), "-map", "[v_final]", "-map", "[aout]", "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-c:a", "aac", "-shortest", str(final_out)]
               subprocess.run(cmd, check=True)
               return str(final_out)
           EOF
 
-          # 6. THE BOSS (ORCHESTRATOR)
+          # 6. ORCHESTRATOR (With CURL Telegram)
           cat << 'EOF' > engine12/orchestrator.py
-          import os, requests, sys
+          import os, subprocess
           from config9.paths3 import TEMP_DIR
           from islamic_data18.get_hadith_fetching3 import fetch_daily_islamic_content
           from ai_text6.step2_script import get_script
@@ -223,35 +207,43 @@ jobs:
           from engine12.step6_render import render_video
           from gdrive_upload15.gdrive_upload_worker5 import upload_to_gdrive
 
+          # --- CURL BASED TELEGRAM SENDER (Exactly like working txt/zip file) ---
           def send_tg(msg):
-              token = os.getenv("TELEGRAM_API_REPORT_TOKEN") or os.getenv("TELEGRAM_TOKEN")
-              chat_id = os.getenv("TELEGRAM_API_REPORT_CHAT_ID") or os.getenv("TELEGRAM_CHAT_ID")
-              if token and chat_id:
-                  requests.post(f"https://api.telegram.org/bot{token}/sendMessage", json={"chat_id": chat_id, "text": msg, "parse_mode": "HTML"})
+              token = os.getenv("TELEGRAM_TOKEN")
+              chat_id = os.getenv("TELEGRAM_CHAT_ID")
+              if not token or not chat_id:
+                  print("❌ Telegram secrets missing in environment!")
+                  return
+              url = f"https://api.telegram.org/bot{token}/sendMessage"
+              cmd = [
+                  "curl", "-fsS", "--max-time", "30", "-X", "POST", url,
+                  "--data-urlencode", f"chat_id={chat_id}",
+                  "--data-urlencode", f"text={msg}",
+                  "--data-urlencode", "parse_mode=HTML"
+              ]
+              print(f"Sending Telegram: {msg[:50]}...")
+              res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+              if res.returncode == 0:
+                  print("✅ Telegram Sent Successfully")
+              else:
+                  print(f"❌ Telegram Error: {res.stderr}")
 
           def run(mode="story"):
               send_tg(f"🚀 <b>Video Generation Started ({mode})</b>")
               TEMP_DIR.mkdir(parents=True, exist_ok=True)
-              
               try:
                   content = fetch_daily_islamic_content(set())
                   send_tg("✅ 1/6 Content Fetched.")
-                  
                   script = get_script(content, mode)
                   send_tg("✅ 2/6 AI Script Generated.")
-                  
                   voice, dur, timings = generate_audio(script.get("segments", []))
                   send_tg("✅ 3/6 Hindi Audio Generated.")
-                  
                   vids = get_videos(mode)
                   send_tg("✅ 4/6 Stock Videos Downloaded.")
-                  
                   ass = create_ass(script.get("segments", []), timings)
                   send_tg("✅ 5/6 Subtitles Created.")
-                  
                   final_vid = render_video(vids, voice, ass, dur, mode)
                   send_tg("✅ 6/6 Video Rendered.")
-                  
                   drive_id = upload_to_gdrive(final_vid, mode)
                   if drive_id:
                       send_tg(f"🎉 <b>SUCCESS!</b>\n<a href='https://drive.google.com/file/d/{drive_id}/view'>Click Here to Watch Video</a>")
@@ -265,10 +257,10 @@ jobs:
               run(os.getenv("VIDEO_MODE", "story"))
           EOF
 
-      - name: "💾 Commit Modular Files"
+      - name: "💾 Commit Updates"
         run: |
           git config user.name "Sawaj Studio Bot"
           git config user.email "bot@users.noreply.github.com"
           git add fonts/ logo19/ ai_text6/ tts_voice25/ stock_media23/ engine12/
-          git commit -m "refactor: Modular files with single responsibility" || echo "No changes"
+          git commit -m "feat: curl-based telegram integration matching working sample" || echo "No changes"
           git push
