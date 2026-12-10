@@ -1,0 +1,26 @@
+import requests, random, os, subprocess
+from config9.paths3 import TEMP_DIR
+def get_videos(mode="story"):
+    num = {"story": 2, "short": 3, "long": 4}.get(mode, 2)
+    queries = ["mosque cinematic", "islamic calligraphy", "quran on stand"]
+    downloaded = []
+    for i in range(num):
+        out_path = TEMP_DIR / f"stock_{i}.mp4"
+        try:
+            headers = {"Authorization": os.getenv("PEXELS_API_KEY")}
+            url = f"https://api.pexels.com/videos/search?query={queries[i%len(queries)]}&orientation=portrait&per_page=1"
+            resp = requests.get(url, headers=headers, timeout=30)
+            if resp.status_code == 200:
+                for vid in resp.json().get("videos", []):
+                    for vfile in vid.get("video_files", []):
+                        if vfile.get("width", 0) >= 1080:
+                            with open(out_path, 'wb') as f:
+                                f.write(requests.get(vfile["link"]).content)
+                            downloaded.append(str(out_path))
+                            break
+        except Exception: pass
+    if not downloaded:
+        subprocess.run(["ffmpeg", "-y", "-f", "lavfi", "-i", "color=c=0x0f172a:s=1080x1920:r=30:d=10", "-c:v", "libx264", str(TEMP_DIR / "fallback.mp4")], check=True)
+        downloaded.append(str(TEMP_DIR / "fallback.mp4"))
+    while len(downloaded) < num: downloaded.append(downloaded[0])
+    return downloaded
