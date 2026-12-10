@@ -1,4 +1,4 @@
-name: "🛠️ Project Update (Cinematic Engine & Fonts)"
+name: "🛠️ Project Update (Premium Fonts & Hindi Fix)"
 
 on:
   workflow_dispatch:
@@ -13,14 +13,92 @@ jobs:
       - name: "📥 Checkout Repository"
         uses: actions/checkout@v4
 
-      - name: "🔤 Download Permanent Fonts"
+      - name: "🔤 Download Best Premium Fonts"
         run: |
           mkdir -p fonts
-          curl -L -f -o fonts/NotoSansDevanagari-Bold.ttf "https://github.com/google/fonts/raw/main/ofl/notosansdevanagari/NotoSansDevanagari%5Bwdth,wght%5D.ttf"
-          curl -L -f -o fonts/NotoNaskhArabic-Bold.ttf "https://github.com/google/fonts/raw/main/ofl/notonaskharabic/NotoNaskhArabic%5Bwght%5D.ttf"
-          curl -L -f -o fonts/Montserrat-Bold.ttf "https://github.com/google/fonts/raw/main/ofl/montserrat/Montserrat%5Bwght%5D.ttf"
+          # Premium Fonts: Hindi, Arabic, English
+          curl -L -f -o fonts/Mukta-Bold.ttf "https://github.com/google/fonts/raw/main/ofl/mukta/Mukta-Bold.ttf"
+          curl -L -f -o fonts/Cairo-Bold.ttf "https://github.com/google/fonts/raw/main/ofl/cairo/Cairo-Bold.ttf"
+          curl -L -f -o fonts/Oswald-Bold.ttf "https://github.com/google/fonts/raw/main/ofl/oswald/Oswald-Bold.ttf"
 
-      - name: "🎬 Create Cinematic Production Pipeline (Fixed Text & Fonts)"
+      - name: "🧠 Fix AI Script to force Hindi Output"
+        run: |
+          cat << 'EOF' > ai_text6/base2.py
+          import json
+          import re
+          from config9.paths3 import track_used
+          from ai_text6.gemini_fetching5 import call_gemini
+          from ai_text6.groq_fetching6 import call_groq
+          from ai_text6.openrouter_fetching9 import call_openrouter
+          from ai_text6.cohere_fetching4 import call_cohere
+          from ai_text6.cloudflare_fetching3 import call_cloudflare
+          from ai_text6.nvidia_fetching8 import call_nvidia
+          from ai_text6.huggingface_fetching7 import call_huggingface
+
+          def _extract_json(raw_text: str) -> dict:
+              if not raw_text:
+                  return {}
+              match = re.search(r"\{[\s\S]*\}", raw_text)
+              if not match:
+                  return {}
+              try:
+                  return json.loads(match.group(0))
+              except Exception:
+                  return {}
+
+          def generate_script_bundle(hadith_data: dict, mode: str = "story") -> dict:
+              track_used("ai_text6/base2.py")
+              ar_src = hadith_data.get("arabic", "إِنَّمَا الأَعْمَالُ بِالنِّيَّاتِ")
+              en_src = hadith_data.get("english", "Actions are judged by intentions.")
+              ref = hadith_data.get("reference", "Sahih al-Bukhari")
+
+              seg_count = 3 if mode == "story" else (5 if mode == "short" else 8)
+              word_target = seg_count * 15
+
+              prompt = (
+                  "You are an Islamic content scriptwriter. You MUST write the narration in Hindi language (Devanagari script).\n"
+                  f"Source Hadith/Verse ({ref}):\n"
+                  f"Arabic: {ar_src}\n"
+                  f"English: {en_src}\n\n"
+                  "Return ONLY valid JSON with these exact keys:\n"
+                  "{\n"
+                  '  "hindi_narration": "Natural, warm Hindi voiceover explaining the meaning and lesson in about ' + str(word_target) + ' words. MUST BE IN HINDI (DEVANAGARI SCRIPT).",\n'
+                  '  "segments": [\n'
+                  '    {"ar": "Short Arabic phrase (2 words)", "hi": "छोटा हिंदी वाक्यांश (2 words)", "en": "Short English phrase (2 words)"}\n'
+                  "  ]\n"
+                  "}\n"
+                  f'Make sure "segments" has {seg_count} items, each concise (2 words per language).'
+              )
+
+              providers = [
+                  ("gemini", call_gemini),
+                  ("groq", call_groq),
+                  ("openrouter", call_openrouter),
+                  ("nvidia", call_nvidia),
+              ]
+
+              for provider_name, caller_fn in providers:
+                  try:
+                      raw = caller_fn(prompt)
+                      parsed = _extract_json(raw)
+                      if parsed and parsed.get("hindi_narration") and parsed.get("segments"):
+                          parsed["provider"] = provider_name
+                          return parsed
+                  except Exception:
+                      continue
+
+              return {
+                  "provider": "fallback",
+                  "hindi_narration": f"रसूलुल्लाह सल्लल्लाहु अलैहि वसल्लम ने फरमाया: {en_src}. इसका मतलब है कि हर काम की बुनियाद हमारी नीयत पर होती है। अल्लाह हमें नेक नीयत और सही समझ की तौफ़ीक़ दे।",
+                  "segments": [
+                      {"ar": "إِنَّمَا الأَعْمَالُ", "hi": "हर अमल", "en": "Actions are"},
+                      {"ar": "بِالنِّيَّاتِ", "hi": "नीयत पर है", "en": "by intentions"},
+                      {"ar": "قَالَ رَسُولُ اللَّهِ", "hi": "रसूल ने फरमाया", "en": "Messenger said"}
+                  ]
+              }
+          EOF
+
+      - name: "🎬 Create Cinematic Pipeline with Premium Fonts"
         run: |
           cat << 'EOF' > engine12/production_pipeline.py
           import os
@@ -119,8 +197,8 @@ jobs:
               img = Image.new("RGB", (1080, 1920), bg)
               draw = ImageDraw.Draw(img)
               try:
-                  f_title = ImageFont.truetype("fonts/Montserrat-Bold.ttf", 90)
-                  f_sub = ImageFont.truetype("fonts/Montserrat-Bold.ttf", 45)
+                  f_title = ImageFont.truetype("fonts/Oswald-Bold.ttf", 90)
+                  f_sub = ImageFont.truetype("fonts/Oswald-Bold.ttf", 45)
               except: f_title = f_sub = ImageFont.load_default()
               
               if style_type == "intro":
@@ -139,10 +217,9 @@ jobs:
 
           def create_dynamic_ass(segments, audio_duration):
               ass_path = TEMP_DIR / "dynamic_text.ass"
-              # AN=1 ka matlab Bottom-Left. Isse teeno dots ek jagah fix rahenge.
-              header = "[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1920\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Default,Montserrat-Bold,65,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,3,0,1,80,10,150,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+              # Using EXACT Font names: Oswald (Eng), Mukta (Hindi), Cairo (Arabic)
+              header = "[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1920\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Default,Oswald,65,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,3,0,1,80,10,150,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
               
-              # Colors change hote rahenge (Green, Pink, Yellow -> Cyan, Magenta, Yellow)
               colors = [("00FF00", "9314FF", "00D7FF"), ("FFFF00", "FF00FF", "00FFFF")]
 
               with open(ass_path, "w", encoding="utf-8") as f:
@@ -158,17 +235,15 @@ jobs:
                       s_str = f"0:{int(start_time//60):02d}:{start_time%60:05.2f}"
                       e_str = f"0:{int(end_time//60):02d}:{end_time%60:05.2f}"
                       
-                      # Sirf 2 shabd
                       ar = " ".join(seg.get("ar", "").split()[:2])
                       hi = " ".join(seg.get("hi", "").split()[:2])
                       en = " ".join(seg.get("en", "").split()[:2])
                       
                       c = colors[i % len(colors)]
                       
-                      # FONT TAGS: Arabic ke liye Naskh, Hindi ke liye Devanagari, English ke liye Montserrat
-                      line1 = f"{{\\c&H{c[0]}&}}● {{\\fnNotoNaskhArabic-Bold}} {ar}"
-                      line2 = f"{{\\c&H{c[1]}&}}● {{\\fnNotoSansDevanagari-Bold}} {hi}"
-                      line3 = f"{{\\c&H{c[2]}&}}● {{\\fnMontserrat-Bold}} {en}"
+                      line1 = f"{{\\c&H{c[0]}&}}● {{\\fnCairo}} {ar}"
+                      line2 = f"{{\\c&H{c[1]}&}}● {{\\fnMukta}} {hi}"
+                      line3 = f"{{\\c&H{c[2]}&}}● {{\\fnOswald}} {en}"
                       
                       text = f"{line1}\\N{line2}\\N{line3}"
                       
@@ -182,7 +257,6 @@ jobs:
               script = generate_script_bundle(content, mode)
               segs = script.get("segments", [])[:3]
               
-              # Audio Only Hindi (script.get hindi_narration)
               voice_path = generate_premium_voice(script.get("hindi_narration", ""))
               bgm_path = download_bgm()
               audio_dur = probe_duration(voice_path)
@@ -242,6 +316,6 @@ jobs:
         run: |
           git config user.name "Sawaj Studio Bot"
           git config user.email "bot@users.noreply.github.com"
-          git add fonts/ engine12/production_pipeline.py
-          git commit -m "fix: Fixed Hindi font boxes, fixed 3 dots at bottom left, max 2 words" || echo "No changes"
+          git add fonts/ ai_text6/base2.py engine12/production_pipeline.py
+          git commit -m "feat: Premium fonts (Mukta, Cairo, Oswald) & forced Hindi AI prompt" || echo "No changes"
           git push
