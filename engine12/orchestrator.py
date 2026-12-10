@@ -11,15 +11,10 @@ from gdrive_upload15.gdrive_upload_worker5 import upload_to_gdrive
 def send_tg(msg):
     token = os.getenv("TELEGRAM_TOKEN")
     chat_id = os.getenv("TELEGRAM_CHAT_ID")
-    if not token or not chat_id: 
-        print("Telegram secrets missing!")
-        return
+    if not token or not chat_id: return
     url = f"https://api.telegram.org/bot{token}/sendMessage"
-    try: 
-        res = requests.post(url, json={"chat_id": chat_id, "text": msg, "parse_mode": "HTML"}, timeout=15)
-        print(f"Telegram Sent: {res.status_code}")
-    except Exception as e: 
-        print(f"Telegram Error: {e}") # Does not crash the pipeline
+    try: requests.post(url, json={"chat_id": chat_id, "text": msg, "parse_mode": "HTML"}, timeout=15)
+    except Exception: pass
 
 def run(mode="story"):
     send_tg(f"🚀 <b>Video Generation Started ({mode})</b>")
@@ -27,13 +22,13 @@ def run(mode="story"):
     
     try:
         content = fetch_daily_islamic_content(set())
-        send_tg("✅ 1/6 Content Fetched.")
+        send_tg(f"✅ 1/6 Real Content Fetched:\n<b>{content.get('reference')}</b>")
         
         script = get_script(content, mode)
-        send_tg("✅ 2/6 AI Script Generated.")
+        send_tg("✅ 2/6 Hindi Explanation & Segments Generated.")
         
-        voice, dur, timings = generate_audio(script.get("segments", []))
-        send_tg("✅ 3/6 Hindi Audio Generated.")
+        voice, dur, timings = generate_audio(script.get("segments", []), script.get("hindi_narration", ""))
+        send_tg("✅ 3/6 Full Hindi Audio Generated.")
         
         vids = get_videos(mode)
         send_tg("✅ 4/6 Stock Videos Downloaded.")
