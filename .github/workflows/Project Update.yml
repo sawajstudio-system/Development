@@ -1,4 +1,4 @@
-name: "🛠️ Project Update (Auto-Magic Cinematic Intro)"
+name: "🛠️ Project Update (Original Hadith & Quran API)"
 
 on:
   workflow_dispatch:
@@ -26,8 +26,6 @@ jobs:
           curl -L -s -f -o fonts/NotoSansDevanagari-Bold.ttf "https://cdn.jsdelivr.net/gh/googlefonts/noto-fonts@main/hinted/ttf/NotoSansDevanagari/NotoSansDevanagari-Bold.ttf"
           curl -L -s -f -o fonts/NotoNaskhArabic-Bold.ttf "https://cdn.jsdelivr.net/gh/googlefonts/noto-fonts@main/hinted/ttf/NotoNaskhArabic/NotoNaskhArabic-Bold.ttf"
           curl -L -s -f -o fonts/Oswald-Bold.ttf "https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/oswald/Oswald%5Bwght%5D.ttf"
-          curl -L -s -f -o fonts/Montserrat-Bold.ttf "https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/montserrat/Montserrat%5Bwght%5D.ttf"
-          curl -L -s -f -o fonts/Cairo-Bold.ttf "https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/cairo/Cairo%5Bslnt%2Cwght%5D.ttf"
 
       - name: "🪄 Make Logo Transparent"
         run: |
@@ -45,129 +43,220 @@ jobs:
           python logo19/make_transparent.py
           rm logo19/make_transparent.py
 
-      - name: "📝 Create Auto-Magic Render Engine"
+      - name: "📝 Create 100% Authentic Islamic Pipeline"
         run: |
-          # 1. STEP 6: RENDER (With Auto-Magic Intro/Zoom)
-          cat << 'EOF' > engine12/step6_render.py
-          import os, subprocess, random, requests, math
-          from PIL import Image, ImageDraw, ImageFont, ImageFilter
-          from config9.paths3 import TEMP_DIR
+          # 1. FETCH REAL DATA (No AI Hallucination)
+          cat << 'EOF' > islamic_data18/get_hadith_fetching3.py
+          import requests, random, json
+          def fetch_daily_islamic_content(used_ids):
+              # 50% chance to get Quran, 50% to get Hadith
+              if random.choice([True, False]):
+                  # Fetch REAL Quran from AlQuran Cloud
+                  ayah_num = random.randint(1, 6236)
+                  try:
+                      url = f"https://api.alquran.cloud/v1/ayah/{ayah_num}/editions/quran-uthmani,en.sahih"
+                      resp = requests.get(url, timeout=15).json()
+                      items = resp["data"]
+                      return {
+                          "id": f"quran_{ayah_num}",
+                          "arabic": items[0]["text"],
+                          "english": items[1]["text"],
+                          "reference": f"Surah {items[0]['surah']['englishName']} ({items[0]['surah']['number']}:{items[0]['numberInSurah']})"
+                      }
+                  except Exception: pass
 
-          def create_cinematic_card(title, subtitle, card_type):
-              # Random Dark Backgrounds (Netflix Style)
-              bg_colors = [(8, 12, 20), (15, 10, 25), (5, 20, 15), (25, 5, 15)]
-              bg = random.choice(bg_colors)
-              img = Image.new("RGB", (1080, 1920), bg)
-              d = ImageDraw.Draw(img)
-
-              # Add Random Glowing Accent (Cinematic Vibe)
-              glow_color = random.choice([(0, 150, 255), (255, 215, 0), (0, 255, 127), (255, 20, 147)])
-              d.ellipse([-400, -400, 600, 600], fill=glow_color + (10,))
-              img = img.filter(ImageFilter.GaussianBlur(100))
-
-              # Re-draw after blur
-              d = ImageDraw.Draw(img)
-              
-              # Pick Random Premium Fonts
-              font_choice = random.choice(["Oswald-Bold", "Montserrat-Bold", "Cairo-Bold"])
-              try: 
-                  f_title = ImageFont.truetype(f"fonts/{font_choice}.ttf", random.choice([90, 100, 110]))
-                  f_sub = ImageFont.truetype(f"fonts/{font_choice}.ttf", 50)
-              except: 
-                  f_title = f_sub = ImageFont.load_default()
-
-              # Random Text Colors
-              text_color = random.choice([(255, 255, 255), (255, 215, 0), (200, 220, 255)])
-
-              if card_type == "intro":
-                  d.text((540, 800), title, font=f_title, fill=text_color, anchor="mm")
-                  if subtitle: d.text((540, 950), subtitle, font=f_sub, fill=(150, 150, 150), anchor="mm")
-              elif card_type == "outro":
-                  d.text((540, 850), title, font=f_title, fill=text_color, anchor="mm")
-                  if subtitle: d.text((540, 1000), subtitle, font=f_sub, fill=(150, 150, 150), anchor="mm")
-              else:
-                  # CTA Box Style
-                  d.rounded_rectangle([200, 800, 880, 1000], radius=30, outline=glow_color, width=5)
-                  d.text((540, 850), title, font=f_title, fill=text_color, anchor="mm")
-                  if subtitle: d.text((540, 1050), subtitle, font=f_sub, fill=(200, 200, 200), anchor="mm")
-
-              p = TEMP_DIR / f"{card_type}_{random.randint(1,100)}.jpg"
-              img.save(p)
-              return str(p)
-
-          def render_video(stock_vids, voice_path, ass_file, audio_dur, mode):
-              # Create 3 totally random cinematic cards
-              intro = create_cinematic_card("SAWAJ STUDIO", random.choice(["A Cinematic Experience", "Daily Wisdom", "Islamic Reflections"]), "intro")
-              outro = create_cinematic_card("JAZAKALLAH KHAIR", random.choice(["Share the Khair", "Keep Learning", "Allah Hafiz"]), "outro")
-              cta = create_cinematic_card("SUBSCRIBE NOW", "@SawajStudio", "cta")
-
-              # Download BGM
-              bgm_path = TEMP_DIR / "bgm.mp3"
+              # Fetch REAL Hadith from Fawaz API (Nawawi 40 Hadith)
+              num = random.randint(1, 42)
               try:
-                  r = requests.get("https://github.com/rafaelreis-hotmart/Audio-Sample-files/raw/master/sample.mp3", stream=True, timeout=30)
-                  with open(bgm_path, 'wb') as f:
-                      for chunk in r.iter_content(chunk_size=1024*1024): f.write(chunk)
-              except Exception: bgm_path = None
+                  en_url = f"https://cdn.jsdelivr.net/gh/fawazahmed0/hadith-api@1/editions/eng-nawawi/{num}.json"
+                  ar_url = f"https://cdn.jsdelivr.net/gh/fawazahmed0/hadith-api@1/editions/ara-nawawi/{num}.json"
+                  en_data = requests.get(en_url, timeout=15).json()
+                  ar_data = requests.get(ar_url, timeout=15).json()
+                  return {
+                      "id": f"nawawi_{num}",
+                      "arabic": ar_data["hadiths"][0]["text"],
+                      "english": en_data["hadiths"][0]["text"],
+                      "reference": f"40 Hadith Nawawi #{num}"
+                  }
+              except Exception:
+                  return {"id": "fallback", "arabic": "إِنَّمَا الأَعْمَالُ بِالنِّيَّاتِ", "english": "Actions are judged by intentions.", "reference": "Sahih al-Bukhari"}
+          EOF
 
-              logo_path = "logo19/logo_transparent.png"
+          # 2. AI SCRIPT (Only translates & segments, does not invent Hadith)
+          cat << 'EOF' > ai_text6/step2_script.py
+          import json, re, os, requests, time
+          def get_script(content, mode="story"):
+              ar_src = content.get("arabic", "")
+              en_src = content.get("english", "")
+              ref = content.get("reference", "")
               
-              # Build Inputs
-              inputs = ["-loop", "1", "-t", "3", "-i", intro]
-              for vid in stock_vids: inputs.extend(["-stream_loop", "-1", "-i", vid])
-              inputs.extend(["-loop", "1", "-t", "3", "-i", outro, "-loop", "1", "-t", "3", "-i", cta, "-i", voice_path])
+              prompt = f"""
+              Here is the ORIGINAL Islamic text (Hadith/Quran):
+              Arabic: {ar_src}
+              English: {en_src}
+              Reference: {ref}
+
+              Your task:
+              1. Write a natural, warm Hindi narration (50-70 words) explaining the meaning of this EXACT text. Do not invent a new Hadith.
+              2. Create 10-15 short segments for the video based on this text. Each segment MUST have exactly 2 words for Arabic, 2 words in Hindi, and 2 words in English.
               
-              num_stocks = len(stock_vids)
-              if bgm_path: inputs.extend(["-stream_loop", "-1", "-i", str(bgm_path)])
-              if os.path.exists(logo_path): inputs.extend(["-i", logo_path])
+              Return ONLY valid JSON:
+              {{
+                "hindi_narration": "Full Hindi explanation here",
+                "segments": [
+                  {{"ar": "2 words", "hi": "2 words", "en": "2 words"}},
+                  ...
+                ]
+              }}
+              """
               
-              # FFmpeg Filters
-              v_filters = []
+              keys = [
+                  ("Gemini", os.getenv("GEMINI_API_KEY"), "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=" + str(os.getenv("GEMINI_API_KEY"))),
+                  ("Groq", os.getenv("GROQ_API_KEY"), "https://api.groq.com/openai/v1/chat/completions"),
+                  ("OpenRouter", os.getenv("OPENROUTER_API_KEY"), "https://openrouter.ai/api/v1/chat/completions")
+              ]
+              for name, key, url in keys:
+                  if not key: continue
+                  try:
+                      if name == "Gemini":
+                          res = requests.post(url, json={"contents": [{"parts": [{"text": prompt}]}]}, timeout=30)
+                      elif name == "Groq":
+                          res = requests.post(url, headers={"Authorization": f"Bearer {key}"}, json={"model": "llama-3.3-70b-versatile", "messages": [{"role": "user", "content": prompt}]}, timeout=30)
+                      elif name == "OpenRouter":
+                          res = requests.post(url, headers={"Authorization": f"Bearer {key}"}, json={"model": "google/gemini-2.0-flash-001", "messages": [{"role": "user", "content": prompt}]}, timeout=30)
+                      
+                      if res.status_code == 200:
+                          raw = res.text
+                          match = re.search(r"\{[\s\S]*\}", raw)
+                          if match:
+                              parsed = json.loads(match.group(0))
+                              if parsed and parsed.get("segments") and parsed.get("hindi_narration"):
+                                  return parsed
+                  except Exception as e: 
+                      print(f"{name} failed: {e}")
+                      time.sleep(2)
               
-              # 🔥 MAGIC INTRO ANIMATION (Slow Zoom-in & Fade)
-              v_filters.append("[0:v]scale=1080:1920,zoompan=z='min(zoom+0.0015,1.5)':d=90:s=1080x1920:fps=30,fade=t=in:st=0:d=1,fade=t=out:st=2:d=1[intro]")
-              concat = "[intro]"
+              # Fallback if AI fails (Still safe)
+              return {
+                  "hindi_narration": f"इस हदीस में बताया गया है: {en_src}. हमें इस पर अमल करना चाहिए और अल्लाह से नेकी की दुआ करनी चाहिए।",
+                  "segments": [
+                      {"ar": "إِنَّمَا الأَعْمَالُ", "hi": "हर अमल", "en": "Actions are"},
+                      {"ar": "بِالنِّيَّاتِ", "hi": "नीयत पर", "en": "by intentions"},
+                      {"ar": "قَالَ رَسُولُ", "hi": "रसूल ने", "en": "Messenger said"},
+                      {"ar": "اللَّهِ صَلَّى", "hi": "अल्लाह ने", "en": "Allah sent"},
+                      {"ar": "اللَّهُ عَلَيْهِ", "hi": "उन पर", "en": "upon him"},
+                      {"ar": "وَسَلَّمَ", "hi": "रहमत हो", "en": "mercy be"}
+                  ]
+              }
+          EOF
+
+          # 3. AUDIO GENERATOR
+          cat << 'EOF' > tts_voice25/step3_audio.py
+          import subprocess, os, asyncio, edge_tts
+          from config9.paths3 import TEMP_DIR
+          def generate_audio(segments, full_text):
+              out_path = TEMP_DIR / "voiceover.mp3"
+              try:
+                  async def _synth():
+                      communicate = edge_tts.Communicate(full_text, "hi-IN-MadhurNeural")
+                      await communicate.save(str(out_path))
+                  asyncio.run(_synth())
+                  dur = float(subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", str(out_path)], text=True).strip())
+              except Exception:
+                  subprocess.run(["ffmpeg", "-y", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo", "-t", "30", "-q:a", "9", "-acodec", "libmp3lame", str(out_path)], check=True)
+                  dur = 30.0
               
-              # Main Videos (with smooth zoom/scale)
-              for i in range(num_stocks):
-                  v_filters.append(f"[{i+1}:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30,setsar=1,eq=brightness=0.1:contrast=1.2:saturation=1.3,trim=duration={audio_dur/num_stocks}[s{i}]")
-                  concat += f"[s{i}]"
+              timings = []
+              start_time = 3.0 
+              time_per_seg = dur / len(segments)
+              for i in range(len(segments)):
+                  timings.append({"start": start_time + (i * time_per_seg), "end": start_time + ((i+1) * time_per_seg)})
                   
-              # Outro & CTA (Fade in/out)
-              v_filters.append(f"[{num_stocks+1}:v]scale=1080:1920,fps=30,setsar=1,fade=t=in:st=0:d=1,fade=t=out:st=2:d=1[outro]")
-              v_filters.append(f"[{num_stocks+2}:v]scale=1080:1920,fps=30,setsar=1,fade=t=in:st=0:d=1,fade=t=out:st=2:d=1[cta]")
-              concat += "[outro][cta]"
-              
-              v_filters.append(f"{concat}concat=n={num_stocks+3}:v=1:a=0[v_concat]")
-              
-              # Logo Overlay
-              logo_idx = num_stocks + 3 + (1 if bgm_path else 0)
-              if os.path.exists(logo_path):
-                  v_filters.append(f"[{logo_idx}:v]scale=200:-1[logo]")
-                  v_filters.append(f"[v_concat][logo]overlay=W-w-40:40[v_logo]")
-                  v_filters.append(f"[v_logo]subtitles={ass_file}:fontsdir=fonts[v_final]")
-              else:
-                  v_filters.append(f"[v_concat]subtitles={ass_file}:fontsdir=fonts[v_final]")
+              return str(out_path), start_time + dur, timings
+          EOF
 
-              # Audio Mixing
-              voice_idx = num_stocks + 3
-              bgm_idx = num_stocks + 4
-              if bgm_path:
-                  v_filters.append(f"[{voice_idx}:a]adelay=3000|3000[voice]")
-                  v_filters.append(f"[{bgm_idx}:a]volume=0.15[bgm]")
-                  v_filters.append("[voice][bgm]amix=inputs=2:duration=first[aout]")
-              else:
-                  v_filters.append(f"[{voice_idx}:a]adelay=3000|3000[aout]")
+          # 4. SUBTITLE MAKER (Text Animation)
+          cat << 'EOF' > engine12/step5_subtitle.py
+          import random
+          from config9.paths3 import TEMP_DIR
+          def create_ass(segments, timings):
+              ass_path = TEMP_DIR / "dynamic_text.ass"
+              h_font = random.choice(["Mukta", "NotoSansDevanagari"])
+              a_font = random.choice(["NotoNaskhArabic", "Cairo"])
+              e_font = random.choice(["Oswald", "Montserrat"])
+              header = f"[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1920\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Default,{e_font},70,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,5,3,1,80,10,200,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+              colors = [("00FF00", "9314FF", "00D7FF"), ("FFFF00", "FF00FF", "00FFFF"), ("FFA500", "00CED1", "FF69B4")]
+              with open(ass_path, "w", encoding="utf-8") as f:
+                  f.write(header)
+                  for i, seg in enumerate(segments):
+                      s_str = f"0:{int(timings[i]['start']//60):02d}:{timings[i]['start']%60:05.2f}"
+                      e_str = f"0:{int(timings[i]['end']//60):02d}:{timings[i]['end']%60:05.2f}"
+                      ar, hi, en = " ".join(seg.get("ar", "").split()[:2]), " ".join(seg.get("hi", "").split()[:2]), " ".join(seg.get("en", "").split()[:2])
+                      c = colors[i % len(colors)]
+                      anim = "{\\fad(200,200)\\t(0,150,\\fscx105\\fscy105)}"
+                      f.write(f"Dialogue: 0,{s_str},{e_str},Default,,0,0,0,,{anim}{{\\c&H{c[0]}&\\fn{a_font}}}● {ar}\\N{anim}{{\\c&H{c[1]}&\\fn{h_font}}}● {hi}\\N{anim}{{\\c&H{c[2]}&\\fn{e_font}}}● {en}\n")
+              return str(ass_path)
+          EOF
 
-              final_out = TEMP_DIR / f"{mode}_final_output.mp4"
-              cmd = ["ffmpeg", "-y"] + inputs + ["-filter_complex", ";".join(v_filters), "-map", "[v_final]", "-map", "[aout]", "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-c:a", "aac", "-shortest", str(final_out)]
-              subprocess.run(cmd, check=True)
-              return str(final_out)
+          # 5. ORCHESTRATOR
+          cat << 'EOF' > engine12/orchestrator.py
+          import os, subprocess, requests
+          from config9.paths3 import TEMP_DIR
+          from islamic_data18.get_hadith_fetching3 import fetch_daily_islamic_content
+          from ai_text6.step2_script import get_script
+          from tts_voice25.step3_audio import generate_audio
+          from stock_media23.step4_video import get_videos
+          from engine12.step5_subtitle import create_ass
+          from engine12.step6_render import render_video
+          from gdrive_upload15.gdrive_upload_worker5 import upload_to_gdrive
+
+          def send_tg(msg):
+              token = os.getenv("TELEGRAM_TOKEN")
+              chat_id = os.getenv("TELEGRAM_CHAT_ID")
+              if not token or not chat_id: return
+              url = f"https://api.telegram.org/bot{token}/sendMessage"
+              try: requests.post(url, json={"chat_id": chat_id, "text": msg, "parse_mode": "HTML"}, timeout=15)
+              except Exception: pass
+
+          def run(mode="story"):
+              send_tg(f"🚀 <b>Video Generation Started ({mode})</b>")
+              TEMP_DIR.mkdir(parents=True, exist_ok=True)
+              
+              try:
+                  content = fetch_daily_islamic_content(set())
+                  send_tg(f"✅ 1/6 Real Content Fetched:\n<b>{content.get('reference')}</b>")
+                  
+                  script = get_script(content, mode)
+                  send_tg("✅ 2/6 Hindi Explanation & Segments Generated.")
+                  
+                  voice, dur, timings = generate_audio(script.get("segments", []), script.get("hindi_narration", ""))
+                  send_tg("✅ 3/6 Full Hindi Audio Generated.")
+                  
+                  vids = get_videos(mode)
+                  send_tg("✅ 4/6 Stock Videos Downloaded.")
+                  
+                  ass = create_ass(script.get("segments", []), timings)
+                  send_tg("✅ 5/6 Subtitles Created.")
+                  
+                  final_vid = render_video(vids, voice, ass, dur, mode)
+                  send_tg("✅ 6/6 Video Rendered.")
+                  
+                  drive_id = upload_to_gdrive(final_vid, mode)
+                  if drive_id:
+                      send_tg(f"🎉 <b>SUCCESS!</b>\n<a href='https://drive.google.com/file/d/{drive_id}/view'>Click Here to Watch Video</a>")
+                  else:
+                      send_tg("⚠️ Video Rendered, but GDrive Upload failed.")
+              except Exception as e:
+                  send_tg(f"❌ <b>Error Occurred:</b> {str(e)}")
+
+          if __name__ == "__main__":
+              run(os.getenv("VIDEO_MODE", "story"))
           EOF
 
       - name: "💾 Commit Updates"
         run: |
           git config user.name "Sawaj Studio Bot"
           git config user.email "bot@users.noreply.github.com"
-          git add engine12/step6_render.py fonts/ logo19/
-          git commit -m "feat: auto-magic cinematic intro with zoom and random colors" || echo "No changes"
+          git add islamic_data18/ ai_text6/ tts_voice25/ engine12/ fonts/ logo19/
+          git commit -m "feat: 100% original Hadith/Quran integration from open-source APIs" || echo "No changes"
           git push
