@@ -1,12 +1,15 @@
-import subprocess, os, asyncio
-from gtts import gTTS
+import subprocess, os, asyncio, edge_tts
 from config9.paths3 import TEMP_DIR
 def generate_audio(segments):
     audios, timings, current_time = [], [], 3.0
     for i, seg in enumerate(segments):
         out_path = TEMP_DIR / f"seg_{i}.mp3"
         try:
-            gTTS(text=seg.get("hi", ""), lang='hi', slow=False).save(str(out_path))
+            text = seg.get("hi", "हर अमल")
+            async def _synth():
+                communicate = edge_tts.Communicate(text, "hi-IN-MadhurNeural")
+                await communicate.save(str(out_path))
+            asyncio.run(_synth())
             dur = float(subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", str(out_path)], text=True).strip())
         except Exception:
             subprocess.run(["ffmpeg", "-y", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo", "-t", "2", "-q:a", "9", "-acodec", "libmp3lame", str(out_path)], check=True)

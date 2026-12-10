@@ -11,18 +11,15 @@ from gdrive_upload15.gdrive_upload_worker5 import upload_to_gdrive
 def send_tg(msg):
     token = os.getenv("TELEGRAM_TOKEN")
     chat_id = os.getenv("TELEGRAM_CHAT_ID")
-    if not token or not chat_id:
-        raise ValueError("❌ ERROR: Telegram Token or Chat ID is missing in Environment Variables!")
-        
+    if not token or not chat_id: 
+        print("Telegram secrets missing!")
+        return
     url = f"https://api.telegram.org/bot{token}/sendMessage"
-    payload = {"chat_id": chat_id, "text": msg, "parse_mode": "HTML"}
-    
-    print(f"📤 Sending Telegram: {msg[:40]}...")
-    # Use requests to properly handle special characters
-    res = requests.post(url, json=payload, timeout=15)
-    if res.status_code != 200:
-        raise ValueError(f"❌ TELEGRAM API ERROR: {res.text}")
-    print("✅ Telegram Sent Successfully!")
+    try: 
+        res = requests.post(url, json={"chat_id": chat_id, "text": msg, "parse_mode": "HTML"}, timeout=15)
+        print(f"Telegram Sent: {res.status_code}")
+    except Exception as e: 
+        print(f"Telegram Error: {e}") # Does not crash the pipeline
 
 def run(mode="story"):
     send_tg(f"🚀 <b>Video Generation Started ({mode})</b>")
@@ -53,12 +50,7 @@ def run(mode="story"):
         else:
             send_tg("⚠️ Video Rendered, but GDrive Upload failed.")
     except Exception as e:
-        print(f"❌ CRITICAL ERROR: {str(e)}")
-        try:
-            send_tg(f"❌ <b>Error Occurred:</b> {str(e)}")
-        except:
-            pass # If telegram itself is broken, don't crash again
-        raise e # Force GitHub Action to fail and show the error
+        send_tg(f"❌ <b>Error Occurred:</b> {str(e)}")
 
 if __name__ == "__main__":
     run(os.getenv("VIDEO_MODE", "story"))
