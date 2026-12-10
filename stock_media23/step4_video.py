@@ -14,8 +14,7 @@ def get_videos(mode="story"):
                 for vid in resp.json().get("videos", []):
                     for vfile in vid.get("video_files", []):
                         if vfile.get("width", 0) >= 1080:
-                            with open(out_path, 'wb') as f:
-                                f.write(requests.get(vfile["link"]).content)
+                            with open(out_path, 'wb') as f: f.write(requests.get(vfile["link"]).content)
                             downloaded.append(str(out_path))
                             break
         except Exception: pass

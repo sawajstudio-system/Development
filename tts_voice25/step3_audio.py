@@ -14,7 +14,6 @@ def generate_audio(segments):
         timings.append({"start": current_time, "end": current_time + dur})
         audios.append(out_path)
         current_time += dur
-    
     concat = TEMP_DIR / "audio_list.txt"
     with open(concat, "w") as f:
         for a in audios: f.write(f"file '{a.name}'\n")

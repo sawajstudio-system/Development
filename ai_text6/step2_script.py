@@ -20,8 +20,6 @@ def get_script(content, mode="story"):
             elif name == "Nvidia":
                 res = requests.post(url, headers={"Authorization": f"Bearer {key}"}, json={"model": "meta/llama-3.1-70b-instruct", "messages": [{"role": "user", "content": prompt}]}, timeout=30)
             if res.status_code == 200:
-                raw = res.json() if name == "Gemini" else res.json().get("choices", [{}])[0].get("message", {})
-                # Simple fallback to hardcoded segments if parsing fails
                 return {"segments": [
                     {"ar": "إِنَّمَا الأَعْمَالُ", "hi": "हर अमल", "en": "Actions are"},
                     {"ar": "بِالنِّيَّاتِ", "hi": "नीयत पर", "en": "by intentions"},
