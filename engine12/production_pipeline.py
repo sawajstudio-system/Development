@@ -19,18 +19,23 @@ def send_telegram_msg(message):
     chat_id = os.getenv("TELEGRAM_CHAT_ID")
     if not token or not chat_id: return
     url = f"https://api.telegram.org/bot{token}/sendMessage"
-    try: requests.post(url, json={"chat_id": chat_id, "text": message, "parse_mode": "HTML"}, timeout=10)
-    except Exception: pass
+    try: 
+        res = requests.post(url, json={"chat_id": chat_id, "text": message, "parse_mode": "HTML"}, timeout=10)
+        print(f"Telegram Response: {res.text}")
+    except Exception as e: 
+        print(f"Telegram Error: {e}")
 
 def download_bgm():
     bgm_url = "https://github.com/rafaelreis-hotmart/Audio-Sample-files/raw/master/sample.mp3"
     out_path = TEMP_DIR / "bgm.mp3"
     try:
         r = requests.get(bgm_url, stream=True, timeout=30)
+        r.raise_for_status()
         with open(out_path, 'wb') as f:
             for chunk in r.iter_content(chunk_size=1024*1024): f.write(chunk)
         return str(out_path)
-    except Exception:
+    except Exception as e:
+        print(f"BGM Error: {e}. Creating silent audio...")
         subprocess.run(["ffmpeg", "-y", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo", "-t", "10", "-q:a", "9", "-acodec", "libmp3lame", str(out_path)], check=True)
         return str(out_path)
 
@@ -64,8 +69,16 @@ def fetch_multiple_stock_videos(mode):
 
 def create_magic_ass(segments, timings):
     ass_path = TEMP_DIR / "dynamic_text.ass"
+    hi_fonts = ["Mukta", "NotoSansDevanagari"]
+    ar_fonts = ["NotoNaskhArabic", "Cairo"]
+    en_fonts = ["Oswald", "Montserrat"]
+    
+    h_font = random.choice(hi_fonts)
+    a_font = random.choice(ar_fonts)
+    e_font = random.choice(en_fonts)
+    
     # Outline=5, Shadow=3 for maximum visibility
-    header = f"[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1920\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Default,Oswald,65,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,5,3,1,80,10,150,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+    header = f"[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1920\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Default,{e_font},70,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,5,3,1,80,10,200,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
     colors = [("00FF00", "9314FF", "00D7FF"), ("FFFF00", "FF00FF", "00FFFF"), ("FFA500", "00CED1", "FF69B4")]
 
     with open(ass_path, "w", encoding="utf-8") as f:
@@ -79,12 +92,11 @@ def create_magic_ass(segments, timings):
             en = " ".join(seg.get("en", "").split()[:2])
             c = colors[i % len(colors)]
             
-            # MAGIC EFFECT: \fad(200,200) for fade in/out, \t for pop-up effect
             anim = "{\\fad(200,200)\\t(0,150,\\fscx105\\fscy105)}"
             
-            line1 = f"{anim}{{\\c&H{c[0]}&}}● {ar}"
-            line2 = f"{anim}{{\\c&H{c[1]}&}}● {hi}"
-            line3 = f"{anim}{{\\c&H{c[2]}&}}● {en}"
+            line1 = f"{anim}{{\\c&H{c[0]}&\\fn{a_font}}}● {ar}"
+            line2 = f"{anim}{{\\c&H{c[1]}&\\fn{h_font}}}● {hi}"
+            line3 = f"{anim}{{\\c&H{c[2]}&\\fn{e_font}}}● {en}"
             
             f.write(f"Dialogue: 0,{s_str},{e_str},Default,,0,0,0,,{line1}\\N{line2}\\N{line3}\n")
     return str(ass_path)
@@ -95,11 +107,10 @@ def run_production(mode="story"):
     script = generate_script_bundle(content, mode)
     segs = script.get("segments", [])
     
-    # 1. GENERATE AUDIO PER SEGMENT (Time-Sync Magic)
     print("Generating precise audio timings...")
     audios = []
     timings = []
-    current_time = 3.0 # Intro is 3 seconds
+    current_time = 3.0
     
     for i, seg in enumerate(segs):
         hi_text = seg.get("hi", "")
@@ -107,7 +118,7 @@ def run_production(mode="story"):
         try:
             gTTS(text=hi_text, lang='hi', slow=False).save(str(seg_audio))
             dur = probe_duration(seg_audio)
-            if dur < 1.0: dur = 2.0 # safety
+            if dur < 1.0: dur = 2.0
         except Exception as e:
             print(f"TTS Error: {e}")
             subprocess.run(["ffmpeg", "-y", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo", "-t", "2", "-q:a", "9", "-acodec", "libmp3lame", str(seg_audio)], check=True)
@@ -117,7 +128,6 @@ def run_production(mode="story"):
         audios.append(seg_audio)
         current_time += dur
         
-    # Concatenate all segment audios
     concat_list = TEMP_DIR / "audio_list.txt"
     with open(concat_list, "w") as f:
         for a in audios: f.write(f"file '{a.name}'\n")
@@ -131,16 +141,16 @@ def run_production(mode="story"):
     ass_file = create_magic_ass(segs, timings)
     final_out = TEMP_DIR / f"{mode}_final_output.mp4"
     
-    # Logo Check
     logo_path = "logo19/logo_transparent.png"
     has_logo = os.path.exists(logo_path)
 
-    # Intro / Outro
-    from PIL import Image, ImageDraw, ImageFont
     def make_card(txt):
-        img = Image.new("RGB", (1080, 1920), (10,10,12))
+        bg_colors = [(10,10,12), (15,23,42), (24,14,38), (30,16,16)]
+        bg = random.choice(bg_colors)
+        img = Image.new("RGB", (1080, 1920), bg)
         d = ImageDraw.Draw(img)
-        try: f = ImageFont.truetype("fonts/Oswald-Bold.ttf", 90)
+        en_font = random.choice(["Oswald-Bold", "Montserrat-Bold"])
+        try: f = ImageFont.truetype(f"fonts/{en_font}.ttf", 90)
         except: f = ImageFont.load_default()
         d.text((540, 850), txt, font=f, fill=(255, 255, 255), anchor="mm")
         p = TEMP_DIR / f"{txt}.jpg"
@@ -151,27 +161,27 @@ def run_production(mode="story"):
     outro_img = make_card("JAZAKALLAH KHAIR")
     cta_img = make_card("SUBSCRIBE NOW")
 
-    # Build FFmpeg
     inputs = ["-loop", "1", "-t", "3", "-i", intro_img]
     for vid in stock_vids: inputs.extend(["-stream_loop", "-1", "-i", vid])
     inputs.extend(["-loop", "1", "-t", "3", "-i", outro_img, "-loop", "1", "-t", "3", "-i", cta_img])
     inputs.extend(["-i", voice_path, "-stream_loop", "-1", "-i", bgm_path])
     
-    logo_idx = -1
+    num_stocks = len(stock_vids)
+    
     if has_logo:
         inputs.extend(["-i", logo_path])
-        logo_idx = len(inputs) // 2 - 1 
+        logo_idx = num_stocks + 5
 
     v_filters = []
     concat_inputs = ""
-    num_stocks = len(stock_vids)
     
     v_filters.append("[0:v]scale=1080:1920,fps=30,setsar=1,fade=t=in:st=0:d=1,fade=t=out:st=2:d=1[intro]")
     concat_inputs += "[intro]"
+    
     for i in range(num_stocks):
-        # Added brightness=0.1 to fix dark video issue
         v_filters.append(f"[{i+1}:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30,setsar=1,eq=brightness=0.1:contrast=1.2:saturation=1.3,trim=duration={audio_dur/num_stocks}[s{i}]")
         concat_inputs += f"[s{i}]"
+        
     v_filters.append(f"[{num_stocks+1}:v]scale=1080:1920,fps=30,setsar=1,fade=t=in:st=0:d=1,fade=t=out:st=2:d=1[outro]")
     v_filters.append(f"[{num_stocks+2}:v]scale=1080:1920,fps=30,setsar=1,fade=t=in:st=0:d=1,fade=t=out:st=2:d=1[cta]")
     concat_inputs += "[outro][cta]"
@@ -196,7 +206,11 @@ def run_production(mode="story"):
     ]
     subprocess.run(cmd, check=True)
     
+    print("Uploading to GDrive...")
     try: 
         drive_id = upload_to_gdrive(str(final_out), mode)
+        print(f"GDrive ID: {drive_id}")
         if drive_id: send_telegram_msg(f"✅ <b>Video Generated!</b>\n\n<b>Mode:</b> {mode}\n<a href='https://drive.google.com/file/d/{drive_id}/view'>Watch Here</a>")
-    except Exception: pass
+        else: send_telegram_msg(f"⚠️ <b>Video Generated!</b>\nGDrive Upload failed.")
+    except Exception as e: 
+        print(f"Upload Error: {e}")
