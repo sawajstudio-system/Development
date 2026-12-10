@@ -2,19 +2,17 @@ import os
 import subprocess
 import requests
 import asyncio
-import edge_tts
 import json
 import random
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
+from gtts import gTTS
 
 from config9.paths3 import TEMP_DIR
 from islamic_data18.get_hadith_fetching3 import fetch_daily_islamic_content
 from ai_text6.base2 import generate_script_bundle
 from gdrive_upload15.gdrive_upload_worker5 import upload_to_gdrive
 from engine12.ffmpeg_render_worker5 import probe_duration
-
-FONTS = {"hi": ["Mukta"], "ar": ["NotoNaskhArabic", "Cairo"], "en": ["Oswald"]}
 
 def send_telegram_msg(message):
     token = os.getenv("TELEGRAM_TOKEN")
@@ -23,19 +21,6 @@ def send_telegram_msg(message):
     url = f"https://api.telegram.org/bot{token}/sendMessage"
     try: requests.post(url, json={"chat_id": chat_id, "text": message, "parse_mode": "HTML"}, timeout=10)
     except Exception: pass
-
-def generate_premium_voice(text):
-    out_path = TEMP_DIR / "voiceover.mp3"
-    try:
-        from gtts import gTTS
-        gTTS(text=text, lang='hi', slow=False).save(str(out_path))
-        return str(out_path)
-    except Exception: pass
-    async def _synth():
-        communicate = edge_tts.Communicate(text, "hi-IN-MadhurNeural")
-        await communicate.save(str(out_path))
-    asyncio.run(_synth())
-    return str(out_path)
 
 def download_bgm():
     bgm_url = "https://github.com/rafaelreis-hotmart/Audio-Sample-files/raw/master/sample.mp3"
@@ -71,60 +56,86 @@ def fetch_multiple_stock_videos(mode):
                             downloaded.append(str(out_path))
                             break
         except Exception: pass
-    
     if not downloaded: 
         subprocess.run(["ffmpeg", "-y", "-f", "lavfi", "-i", "color=c=0x0f172a:s=1080x1920:r=30:d=10", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(TEMP_DIR / "fallback.mp4")], check=True)
         downloaded.append(str(TEMP_DIR / "fallback.mp4"))
     while len(downloaded) < num_videos: downloaded.append(downloaded[0])
     return downloaded
 
-def create_dynamic_ass(segments, audio_duration):
+def create_magic_ass(segments, timings):
     ass_path = TEMP_DIR / "dynamic_text.ass"
-    # High visibility border and shadow
-    header = f"[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1920\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Default,Oswald,65,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,4,2,1,80,10,150,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+    # Outline=5, Shadow=3 for maximum visibility
+    header = f"[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1920\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Default,Oswald,65,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,5,3,1,80,10,150,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
     colors = [("00FF00", "9314FF", "00D7FF"), ("FFFF00", "FF00FF", "00FFFF"), ("FFA500", "00CED1", "FF69B4")]
 
     with open(ass_path, "w", encoding="utf-8") as f:
         f.write(header)
-        time_per_seg = audio_duration / len(segments)
-        start_time = 3.0 
         for i, seg in enumerate(segments):
-            end_time = start_time + time_per_seg
-            s_str = f"0:{int(start_time//60):02d}:{start_time%60:05.2f}"
-            e_str = f"0:{int(end_time//60):02d}:{end_time%60:05.2f}"
+            s_str = f"0:{int(timings[i]['start']//60):02d}:{timings[i]['start']%60:05.2f}"
+            e_str = f"0:{int(timings[i]['end']//60):02d}:{timings[i]['end']%60:05.2f}"
+            
             ar = " ".join(seg.get("ar", "").split()[:2])
             hi = " ".join(seg.get("hi", "").split()[:2])
             en = " ".join(seg.get("en", "").split()[:2])
             c = colors[i % len(colors)]
             
-            line1 = f"{{\\c&H{c[0]}&\\bord4\\shad2}}● {{\\fnNotoNaskhArabic}} {ar}"
-            line2 = f"{{\\c&H{c[1]}&\\bord4\\shad2}}● {{\\fnMukta}} {hi}"
-            line3 = f"{{\\c&H{c[2]}&\\bord4\\shad2}}● {{\\fnOswald}} {en}"
+            # MAGIC EFFECT: \fad(200,200) for fade in/out, \t for pop-up effect
+            anim = "{\\fad(200,200)\\t(0,150,\\fscx105\\fscy105)}"
+            
+            line1 = f"{anim}{{\\c&H{c[0]}&}}● {ar}"
+            line2 = f"{anim}{{\\c&H{c[1]}&}}● {hi}"
+            line3 = f"{anim}{{\\c&H{c[2]}&}}● {en}"
+            
             f.write(f"Dialogue: 0,{s_str},{e_str},Default,,0,0,0,,{line1}\\N{line2}\\N{line3}\n")
-            start_time = end_time
     return str(ass_path)
 
 def run_production(mode="story"):
     TEMP_DIR.mkdir(parents=True, exist_ok=True)
     content = fetch_daily_islamic_content(set())
     script = generate_script_bundle(content, mode)
-    segs = script.get("segments", [])[:5]
+    segs = script.get("segments", [])
     
-    voice_path = generate_premium_voice(script.get("hindi_narration", ""))
+    # 1. GENERATE AUDIO PER SEGMENT (Time-Sync Magic)
+    print("Generating precise audio timings...")
+    audios = []
+    timings = []
+    current_time = 3.0 # Intro is 3 seconds
+    
+    for i, seg in enumerate(segs):
+        hi_text = seg.get("hi", "")
+        seg_audio = TEMP_DIR / f"seg_{i}.mp3"
+        try:
+            gTTS(text=hi_text, lang='hi', slow=False).save(str(seg_audio))
+            dur = probe_duration(seg_audio)
+            if dur < 1.0: dur = 2.0 # safety
+        except Exception as e:
+            print(f"TTS Error: {e}")
+            subprocess.run(["ffmpeg", "-y", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo", "-t", "2", "-q:a", "9", "-acodec", "libmp3lame", str(seg_audio)], check=True)
+            dur = 2.0
+            
+        timings.append({"start": current_time, "end": current_time + dur})
+        audios.append(seg_audio)
+        current_time += dur
+        
+    # Concatenate all segment audios
+    concat_list = TEMP_DIR / "audio_list.txt"
+    with open(concat_list, "w") as f:
+        for a in audios: f.write(f"file '{a.name}'\n")
+        
+    voice_path = TEMP_DIR / "voiceover.mp3"
+    subprocess.run(f"cd {TEMP_DIR} && ffmpeg -y -f concat -safe 0 -i audio_list.txt -c copy voiceover.mp3", shell=True, check=True)
+    
+    audio_dur = current_time
     bgm_path = download_bgm()
-    audio_dur = probe_duration(voice_path)
-    if audio_dur < 5: audio_dur = 15.0
-    
     stock_vids = fetch_multiple_stock_videos(mode)
-    ass_file = create_dynamic_ass(segs, audio_dur)
+    ass_file = create_magic_ass(segs, timings)
     final_out = TEMP_DIR / f"{mode}_final_output.mp4"
     
-    # Check for transparent logo
+    # Logo Check
     logo_path = "logo19/logo_transparent.png"
     has_logo = os.path.exists(logo_path)
 
-    inputs = ["-loop", "1", "-t", "3", "-i", "logo19/intro.jpg"] # Just a dummy placeholder if needed, or use generated cards
-    # Use dynamic card logic for intro/outro
+    # Intro / Outro
     from PIL import Image, ImageDraw, ImageFont
     def make_card(txt):
         img = Image.new("RGB", (1080, 1920), (10,10,12))
@@ -140,6 +151,7 @@ def run_production(mode="story"):
     outro_img = make_card("JAZAKALLAH KHAIR")
     cta_img = make_card("SUBSCRIBE NOW")
 
+    # Build FFmpeg
     inputs = ["-loop", "1", "-t", "3", "-i", intro_img]
     for vid in stock_vids: inputs.extend(["-stream_loop", "-1", "-i", vid])
     inputs.extend(["-loop", "1", "-t", "3", "-i", outro_img, "-loop", "1", "-t", "3", "-i", cta_img])
@@ -148,7 +160,7 @@ def run_production(mode="story"):
     logo_idx = -1
     if has_logo:
         inputs.extend(["-i", logo_path])
-        logo_idx = len(inputs) // 2 - 1 # Get index based on inputs array
+        logo_idx = len(inputs) // 2 - 1 
 
     v_filters = []
     concat_inputs = ""
@@ -157,7 +169,8 @@ def run_production(mode="story"):
     v_filters.append("[0:v]scale=1080:1920,fps=30,setsar=1,fade=t=in:st=0:d=1,fade=t=out:st=2:d=1[intro]")
     concat_inputs += "[intro]"
     for i in range(num_stocks):
-        v_filters.append(f"[{i+1}:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30,setsar=1,eq=brightness=0.05:contrast=1.1:saturation=1.2,trim=duration={audio_dur/num_stocks}[s{i}]")
+        # Added brightness=0.1 to fix dark video issue
+        v_filters.append(f"[{i+1}:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30,setsar=1,eq=brightness=0.1:contrast=1.2:saturation=1.3,trim=duration={audio_dur/num_stocks}[s{i}]")
         concat_inputs += f"[s{i}]"
     v_filters.append(f"[{num_stocks+1}:v]scale=1080:1920,fps=30,setsar=1,fade=t=in:st=0:d=1,fade=t=out:st=2:d=1[outro]")
     v_filters.append(f"[{num_stocks+2}:v]scale=1080:1920,fps=30,setsar=1,fade=t=in:st=0:d=1,fade=t=out:st=2:d=1[cta]")
@@ -165,7 +178,6 @@ def run_production(mode="story"):
     
     v_filters.append(f"{concat_inputs}concat=n={num_stocks+3}:v=1:a=0[v_concat]")
     
-    # Apply Logo if exists
     if has_logo:
         v_filters.append(f"[{logo_idx}:v]scale=200:-1[logo]")
         v_filters.append(f"[v_concat][logo]overlay=W-w-40:40[v_logo]")
