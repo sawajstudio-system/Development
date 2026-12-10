@@ -20,7 +20,7 @@ jobs:
     env:
       VIDEO_MODE: ${{ inputs.video_mode }}
       PYTHONPATH: "${{ github.workspace }}"
-      # EXACT MAPPING FROM YOUR WORKING FILE
+      # सीक्रेट्स एकदम सटीक तरीके से मैप किए गए हैं
       TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_API_REPORT_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_API_REPORT_CHAT_ID }}
       # AI Keys
@@ -28,7 +28,6 @@ jobs:
       GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
       OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
       NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
-      # Other APIs
       ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
       ELEVENLABS_VOICE_ID: ${{ secrets.ELEVENLABS_VOICE_ID }}
       PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
@@ -61,6 +60,23 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install --quiet requests Pillow edge-tts gtts google-api-python-client google-auth-oauthlib
+
+      # 📨 यह टेस्ट मैसेज आपको वीडियो बनने से पहले ही मिल जाएगा
+      - name: "📨 Test Telegram Connection"
+        run: |
+          python -c "
+          import os, requests
+          token = os.getenv('TELEGRAM_TOKEN')
+          chat_id = os.getenv('TELEGRAM_CHAT_ID')
+          if not token or not chat_id:
+              raise Exception('❌ ERROR: Telegram Secrets Missing in GitHub!')
+          
+          print('Sending Test Message to Telegram...')
+          r = requests.post(f'https://api.telegram.org/bot{token}/sendMessage', json={'chat_id': chat_id, 'text': '✅ Telegram Connected! Starting Video Generation...'})
+          if r.status_code != 200:
+              raise Exception(f'❌ Telegram API Error: {r.text}')
+          print('✅ Telegram Test Passed!')
+          "
 
       - name: "🎬 Run Orchestrator"
         run: |
