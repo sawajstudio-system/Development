@@ -1,4 +1,4 @@
-name: "🎥 Video Generator (Super Fast & Cached)"
+name: "🎥 sawajstudio Video Generator"
 
 on:
   workflow_dispatch:
