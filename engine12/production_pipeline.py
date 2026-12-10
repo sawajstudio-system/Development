@@ -23,36 +23,40 @@ FONTS = {
 def send_telegram_msg(message):
     token = os.getenv("TELEGRAM_TOKEN")
     chat_id = os.getenv("TELEGRAM_CHAT_ID")
-    if not token or not chat_id: return
+    print(f"DEBUG TELEGRAM: Token present? {bool(token)}, Chat ID present? {bool(chat_id)}")
+    if not token or not chat_id: 
+        print("❌ Telegram API keys missing in GitHub Secrets!")
+        return
     url = f"https://api.telegram.org/bot{token}/sendMessage"
-    try: requests.post(url, json={"chat_id": chat_id, "text": message, "parse_mode": "HTML"}, timeout=10)
-    except Exception: pass
+    try: 
+        res = requests.post(url, json={"chat_id": chat_id, "text": message, "parse_mode": "HTML"}, timeout=10)
+        print(f"✅ Telegram Response: {res.text}")
+    except Exception as e: 
+        print(f"❌ Telegram Error: {e}")
 
 def generate_premium_voice(text):
     out_path = TEMP_DIR / "voiceover.mp3"
-    el_key = os.getenv("ELEVENLABS_API_KEY")
-    if el_key:
-        try:
-            url = f"https://api.elevenlabs.io/v1/text-to-speech/{os.getenv('ELEVENLABS_VOICE_ID', '21m00Tcm4TlvDq8ikWAM')}"
-            headers = {"Accept": "audio/mpeg", "Content-Type": "application/json", "xi-api-key": el_key}
-            res = requests.post(url, json={"text": text, "model_id": "eleven_multilingual_v2"}, headers=headers, timeout=60)
-            if res.status_code == 200:
-                out_path.write_bytes(res.content)
-                return str(out_path)
-        except Exception: pass
+    # Force HINDI Voice (gTTS first, then Edge TTS) to avoid English accent
     try:
         from gtts import gTTS
+        print("Generating Hindi Voice (gTTS)...")
         gTTS(text=text, lang='hi', slow=False).save(str(out_path))
         return str(out_path)
-    except Exception: pass
-    async def _synth():
-        communicate = edge_tts.Communicate(text, "hi-IN-MadhurNeural")
-        await communicate.save(str(out_path))
-    asyncio.run(_synth())
-    return str(out_path)
+    except Exception as e:
+        print("gTTS Error:", e)
+    
+    try:
+        print("Generating Hindi Voice (Edge TTS)...")
+        async def _synth():
+            communicate = edge_tts.Communicate(text, "hi-IN-MadhurNeural")
+            await communicate.save(str(out_path))
+        asyncio.run(_synth())
+        return str(out_path)
+    except Exception as e:
+        print("Edge TTS Error:", e)
+        raise RuntimeError("All TTS methods failed.")
 
 def download_bgm():
-    # Reliable direct MP3 link
     bgm_url = "https://github.com/rafaelreis-hotmart/Audio-Sample-files/raw/master/sample.mp3"
     out_path = TEMP_DIR / "bgm.mp3"
     try:
@@ -63,7 +67,6 @@ def download_bgm():
             for chunk in r.iter_content(chunk_size=1024*1024):
                 f.write(chunk)
         
-        # CHECK MAGIC BYTES: Ensure it is a valid MP3 (starts with ID3 or FF FB/F3/F2)
         with open(out_path, 'rb') as f:
             header = f.read(4)
             if header[:3] != b'ID3' and header[:2] not in (b'\xff\xfb', b'\xff\xf3', b'\xff\xf2'):
@@ -130,7 +133,8 @@ def create_dynamic_ass(segments, audio_duration):
     a_font = random.choice(FONTS["ar"])
     e_font = random.choice(FONTS["en"])
     
-    header = f"[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1920\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Default,{e_font},65,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,3,0,1,80,10,150,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+    # FIX: BorderStyle=1, Outline=4, Shadow=2 (Makes text visible and bright)
+    header = f"[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1920\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Default,{e_font},65,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,4,2,1,80,10,150,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
     
     colors = [("00FF00", "9314FF", "00D7FF"), ("FFFF00", "FF00FF", "00FFFF"), ("FFA500", "00CED1", "FF69B4")]
 
@@ -150,9 +154,10 @@ def create_dynamic_ass(segments, audio_duration):
             en = " ".join(seg.get("en", "").split()[:2])
             c = colors[i % len(colors)]
             
-            line1 = f"{{\\c&H{c[0]}&}}● {{\\fn{a_font}}} {ar}"
-            line2 = f"{{\\c&H{c[1]}&}}● {{\\fn{h_font}}} {hi}"
-            line3 = f"{{\\c&H{c[2]}&}}● {{\\fn{e_font}}} {en}"
+            # Added \bord4 and \shad2 to make text ultra-visible
+            line1 = f"{{\\c&H{c[0]}&\\bord4\\shad2}}● {{\\fn{a_font}}} {ar}"
+            line2 = f"{{\\c&H{c[1]}&\\bord4\\shad2}}● {{\\fn{h_font}}} {hi}"
+            line3 = f"{{\\c&H{c[2]}&\\bord4\\shad2}}● {{\\fn{e_font}}} {en}"
             
             f.write(f"Dialogue: 0,{s_str},{e_str},Default,,0,0,0,,{line1}\\N{line2}\\N{line3}\n")
             start_time = end_time
@@ -190,7 +195,8 @@ def run_production(mode="story"):
     concat_inputs += "[intro]"
     
     for i in range(num_stocks):
-        v_filters.append(f"[{i+1}:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30,setsar=1,trim=duration={audio_dur/num_stocks}[s{i}]")
+        # Added brightness=0.05 to make dark videos slightly brighter
+        v_filters.append(f"[{i+1}:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30,setsar=1,eq=brightness=0.05:contrast=1.1:saturation=1.2,trim=duration={audio_dur/num_stocks}[s{i}]")
         concat_inputs += f"[s{i}]"
         
     v_filters.append(f"[{num_stocks+1}:v]scale=1080:1920,fps=30,setsar=1,fade=t=in:st=0:d=1,fade=t=out:st=2:d=1[outro]")
@@ -211,7 +217,15 @@ def run_production(mode="story"):
     ]
     subprocess.run(cmd, check=True)
     
+    print("Uploading to GDrive...")
+    drive_id = ""
     try: 
         drive_id = upload_to_gdrive(str(final_out), mode)
-        if drive_id: send_telegram_msg(f"✅ <b>Video Generated!</b>\n\n<b>Mode:</b> {mode}\n<a href='https://drive.google.com/file/d/{drive_id}/view'>Watch Here</a>")
-    except Exception: pass
+        print(f"GDrive Upload ID: {drive_id}")
+    except Exception as e: 
+        print(f"GDrive Error: {e}")
+
+    if drive_id:
+        send_telegram_msg(f"✅ <b>Video Generated!</b>\n\n<b>Mode:</b> {mode}\n<a href='https://drive.google.com/file/d/{drive_id}/view'>Watch Here</a>")
+    else:
+        send_telegram_msg(f"⚠️ <b>Video Generated!</b>\nGDrive Upload failed (Check GitHub Logs).")

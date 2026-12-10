@@ -22,7 +22,7 @@ def generate_script_bundle(hadith_data: dict, mode: str = "story") -> dict:
     word_target = seg_count * 15
 
     prompt = (
-        "You are an Islamic content scriptwriter. You MUST write the narration in Hindi language (Devanagari script).\n"
+        "You are an Islamic content scriptwriter. You MUST write the narration in HINDI language (Devanagari script) ONLY. Do NOT write any English words in the narration.\n"
         f"Source: {en_src}\n\n"
         "Return ONLY valid JSON:\n"
         "{\n"
