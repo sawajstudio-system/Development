@@ -17,16 +17,11 @@ from engine12.ffmpeg_render_worker5 import probe_duration
 def send_telegram_msg(message):
     token = os.getenv("TELEGRAM_TOKEN")
     chat_id = os.getenv("TELEGRAM_CHAT_ID")
-    if not token or not chat_id:
-        print("⚠️ Telegram credentials missing.")
-        return
+    if not token or not chat_id: return
     url = f"https://api.telegram.org/bot{token}/sendMessage"
     payload = {"chat_id": chat_id, "text": message, "parse_mode": "HTML"}
-    try:
-        requests.post(url, json=payload, timeout=10)
-        print("✅ Telegram message sent!")
-    except Exception as e:
-        print("❌ Telegram error:", e)
+    try: requests.post(url, json=payload, timeout=10)
+    except Exception: pass
 
 def generate_premium_voice(text):
     out_path = TEMP_DIR / "voiceover.mp3"
@@ -41,25 +36,20 @@ def generate_premium_voice(text):
             res = requests.post(url, json=data, headers=headers, timeout=60)
             if res.status_code == 200:
                 out_path.write_bytes(res.content)
-                print("✅ ElevenLabs Voice Generated")
                 return str(out_path)
         except Exception: pass
 
     try:
         from gtts import gTTS
-        print("Trying Google TTS...")
         tts = gTTS(text=text, lang='hi', slow=False)
         tts.save(str(out_path))
-        print("✅ Google TTS Voice Generated")
         return str(out_path)
-    except Exception as e: pass
+    except Exception: pass
 
-    print("Trying Edge TTS...")
     async def _synth():
         communicate = edge_tts.Communicate(text, "hi-IN-MadhurNeural")
         await communicate.save(str(out_path))
     asyncio.run(_synth())
-    print("✅ Edge TTS Voice Generated")
     return str(out_path)
 
 def download_bgm():
@@ -124,23 +114,39 @@ def create_dynamic_card(title, subtitle, filename, style_type):
 
 def create_dynamic_ass(segments, audio_duration):
     ass_path = TEMP_DIR / "dynamic_text.ass"
-    header = "[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1920\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Default,Montserrat-Bold,65,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,2,0,5,10,10,10,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
-    colors = [("&H00FF00&", "&H9314FF&", "&H00D7FF&"), ("&HFFFF00&", "&HFF00FF&", "&H00FFFF&")]
+    # AN=1 ka matlab Bottom-Left. Isse teeno dots ek jagah fix rahenge.
+    header = "[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1920\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Default,Montserrat-Bold,65,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,3,0,1,80,10,150,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+    
+    # Colors change hote rahenge (Green, Pink, Yellow -> Cyan, Magenta, Yellow)
+    colors = [("00FF00", "9314FF", "00D7FF"), ("FFFF00", "FF00FF", "00FFFF")]
+
     with open(ass_path, "w", encoding="utf-8") as f:
         f.write(header)
         num_segs = len(segments)
         if num_segs == 0: return str(ass_path)
+        
         time_per_seg = audio_duration / num_segs
         start_time = 3.0 
+        
         for i, seg in enumerate(segments):
             end_time = start_time + time_per_seg
             s_str = f"0:{int(start_time//60):02d}:{start_time%60:05.2f}"
             e_str = f"0:{int(end_time//60):02d}:{end_time%60:05.2f}"
+            
+            # Sirf 2 shabd
             ar = " ".join(seg.get("ar", "").split()[:2])
             hi = " ".join(seg.get("hi", "").split()[:2])
             en = " ".join(seg.get("en", "").split()[:2])
+            
             c = colors[i % len(colors)]
-            text = f"{{\\fad(200,200)\\c{c[0]}}}● {ar}\\N{{\\fad(200,200)\\c{c[1]}}}● {hi}\\N{{\\fad(200,200)\\c{c[2]}}}● {en}"
+            
+            # FONT TAGS: Arabic ke liye Naskh, Hindi ke liye Devanagari, English ke liye Montserrat
+            line1 = f"{{\\c&H{c[0]}&}}● {{\\fnNotoNaskhArabic-Bold}} {ar}"
+            line2 = f"{{\\c&H{c[1]}&}}● {{\\fnNotoSansDevanagari-Bold}} {hi}"
+            line3 = f"{{\\c&H{c[2]}&}}● {{\\fnMontserrat-Bold}} {en}"
+            
+            text = f"{line1}\\N{line2}\\N{line3}"
+            
             f.write(f"Dialogue: 0,{s_str},{e_str},Default,,0,0,0,,{text}\n")
             start_time = end_time
     return str(ass_path)
@@ -151,6 +157,7 @@ def run_production(mode="story"):
     script = generate_script_bundle(content, mode)
     segs = script.get("segments", [])[:3]
     
+    # Audio Only Hindi (script.get hindi_narration)
     voice_path = generate_premium_voice(script.get("hindi_narration", ""))
     bgm_path = download_bgm()
     audio_dur = probe_duration(voice_path)
@@ -185,20 +192,14 @@ def run_production(mode="story"):
     ]
     subprocess.run(cmd, check=True)
     
-    # UPLOAD TO GDRIVE AND SEND TELEGRAM LINK
     drive_id = ""
-    try:
-        drive_id = upload_to_gdrive(str(final_out), mode)
-        print(f"✅ GDrive Upload Success, ID: {drive_id}")
-    except Exception as e:
-        print("❌ GDrive Upload Error:", e)
+    try: drive_id = upload_to_gdrive(str(final_out), mode)
+    except Exception: pass
         
     if drive_id:
-        msg = f"✅ <b>Video Generated!</b>\n\n<b>Mode:</b> {mode}\n<b>GDrive Link:</b> <a href='https://drive.google.com/file/d/{drive_id}/view'>Click Here to Watch</a>"
-        send_telegram_msg(msg)
+        send_telegram_msg(f"✅ <b>Video Generated!</b>\n\n<b>Mode:</b> {mode}\n<b>GDrive Link:</b> <a href='https://drive.google.com/file/d/{drive_id}/view'>Click Here to Watch</a>")
     else:
-        msg = f"⚠️ <b>Video Generated but GDrive Upload Failed!</b>\n\n<b>Mode:</b> {mode}\nPlease check GitHub Actions artifact."
-        send_telegram_msg(msg)
+        send_telegram_msg(f"⚠️ <b>Video Generated but GDrive Upload Failed!</b>")
 
     try:
         history_file = Path("engine12/state12.1/used_history1.json")
