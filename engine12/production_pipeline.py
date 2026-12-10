@@ -52,13 +52,25 @@ def generate_premium_voice(text):
     return str(out_path)
 
 def download_bgm():
+    # Reliable direct MP3 link
+    bgm_url = "https://github.com/rafaelreis-hotmart/Audio-Sample-files/raw/master/sample.mp3"
     out_path = TEMP_DIR / "bgm.mp3"
     try:
-        r = requests.get("https://cdn.pixabay.com/download/audio/2022/03/15/audio_c8c8a73467.mp3", stream=True, timeout=30)
+        headers = {'User-Agent': 'Mozilla/5.0'}
+        r = requests.get(bgm_url, headers=headers, stream=True, timeout=30)
+        r.raise_for_status()
         with open(out_path, 'wb') as f:
-            for chunk in r.iter_content(chunk_size=1024*1024): f.write(chunk)
+            for chunk in r.iter_content(chunk_size=1024*1024):
+                f.write(chunk)
+        
+        # CHECK MAGIC BYTES: Ensure it is a valid MP3 (starts with ID3 or FF FB/F3/F2)
+        with open(out_path, 'rb') as f:
+            header = f.read(4)
+            if header[:3] != b'ID3' and header[:2] not in (b'\xff\xfb', b'\xff\xf3', b'\xff\xf2'):
+                raise Exception("Downloaded file is not a valid MP3")
         return str(out_path)
-    except Exception:
+    except Exception as e:
+        print(f"BGM Download Error: {e}. Creating silent audio...")
         subprocess.run(["ffmpeg", "-y", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo", "-t", "10", "-q:a", "9", "-acodec", "libmp3lame", str(out_path)], check=True)
         return str(out_path)
 
@@ -89,11 +101,9 @@ def fetch_multiple_stock_videos(mode):
         except Exception: pass
     
     if not downloaded: 
-        # Fallback to a solid color clip if Pexels completely fails
         subprocess.run(["ffmpeg", "-y", "-f", "lavfi", "-i", "color=c=0x0f172a:s=1080x1920:r=30:d=10", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(TEMP_DIR / "fallback.mp4")], check=True)
         downloaded.append(str(TEMP_DIR / "fallback.mp4"))
         
-    # If we didn't get enough, loop the ones we have
     while len(downloaded) < num_videos:
         downloaded.append(downloaded[0])
         
@@ -140,7 +150,6 @@ def create_dynamic_ass(segments, audio_duration):
             en = " ".join(seg.get("en", "").split()[:2])
             c = colors[i % len(colors)]
             
-            # Fixed Dots using exact font names
             line1 = f"{{\\c&H{c[0]}&}}● {{\\fn{a_font}}} {ar}"
             line2 = f"{{\\c&H{c[1]}&}}● {{\\fn{h_font}}} {hi}"
             line3 = f"{{\\c&H{c[2]}&}}● {{\\fn{e_font}}} {en}"
@@ -168,7 +177,6 @@ def run_production(mode="story"):
     ass_file = create_dynamic_ass(segs, audio_dur)
     final_out = TEMP_DIR / f"{mode}_final_output.mp4"
     
-    # BUILD DYNAMIC FILTER COMPLEX
     inputs = ["-loop", "1", "-t", "3", "-i", intro_img]
     for vid in stock_vids: inputs.extend(["-stream_loop", "-1", "-i", vid])
     inputs.extend(["-loop", "1", "-t", "3", "-i", outro_img, "-loop", "1", "-t", "3", "-i", cta_img])
@@ -178,16 +186,13 @@ def run_production(mode="story"):
     concat_inputs = ""
     num_stocks = len(stock_vids)
     
-    # Intro
     v_filters.append("[0:v]scale=1080:1920,fps=30,setsar=1,fade=t=in:st=0:d=1,fade=t=out:st=2:d=1[intro]")
     concat_inputs += "[intro]"
     
-    # Stocks
     for i in range(num_stocks):
         v_filters.append(f"[{i+1}:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30,setsar=1,trim=duration={audio_dur/num_stocks}[s{i}]")
         concat_inputs += f"[s{i}]"
         
-    # Outro & CTA
     v_filters.append(f"[{num_stocks+1}:v]scale=1080:1920,fps=30,setsar=1,fade=t=in:st=0:d=1,fade=t=out:st=2:d=1[outro]")
     v_filters.append(f"[{num_stocks+2}:v]scale=1080:1920,fps=30,setsar=1,fade=t=in:st=0:d=1,fade=t=out:st=2:d=1[cta]")
     concat_inputs += "[outro][cta]"
