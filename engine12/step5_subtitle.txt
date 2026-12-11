@@ -1,0 +1,4 @@
+File Name: step5_subtitle.py
+Purpose: Creates the Advanced SubStation Alpha (.ass) subtitle file.
+Work: Uses the exact timings from the audio step. Randomly selects premium fonts and colors. Adds a typing/fade effect.
+Output: Path to the generated 'dynamic_text.ass' file.

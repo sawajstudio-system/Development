@@ -1,0 +1,1 @@
+This folder contains logo.png and the auto-generated logo_transparent.png.

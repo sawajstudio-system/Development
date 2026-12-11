@@ -1,0 +1,4 @@
+File Name: step2_script.py
+Purpose: Uses AI to translate and segment the Islamic text into display-friendly sizes.
+Work: Takes the Hadith/Quran text, sends it to Gemini, Groq, or OpenRouter. Forces the AI to output exactly 2-3 words for speech and 2 words for display per language (Arabic, Hindi, English).
+Output: A JSON object with a list of 'segments'.

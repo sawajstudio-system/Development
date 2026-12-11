@@ -12,8 +12,10 @@ def create_ass(segments, timings):
         for i, seg in enumerate(segments):
             s_str = f"0:{int(timings[i]['start']//60):02d}:{timings[i]['start']%60:05.2f}"
             e_str = f"0:{int(timings[i]['end']//60):02d}:{timings[i]['end']%60:05.2f}"
-            ar, hi, en = " ".join(seg.get("ar", "").split()[:2]), " ".join(seg.get("hi", "").split()[:2]), " ".join(seg.get("en", "").split()[:2])
+            ar = seg.get("ar_display", "")
+            hi = seg.get("hi_display", "")
+            en = seg.get("en_display", "")
             c = colors[i % len(colors)]
-            anim = "{\\fad(200,200)\\t(0,150,\\fscx105\\fscy105)}"
+            anim = "{\\fad(100,100)\\t(0,200,\\fscx100\\fscy100)\\fscx80\\fscy80}"
             f.write(f"Dialogue: 0,{s_str},{e_str},Default,,0,0,0,,{anim}{{\\c&H{c[0]}&\\fn{a_font}}}● {ar}\\N{anim}{{\\c&H{c[1]}&\\fn{h_font}}}● {hi}\\N{anim}{{\\c&H{c[2]}&\\fn{e_font}}}● {en}\n")
     return str(ass_path)

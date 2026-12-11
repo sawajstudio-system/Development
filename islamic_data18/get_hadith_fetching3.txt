@@ -1,0 +1,4 @@
+File Name: get_hadith_fetching3.py
+Purpose: Fetches 100% authentic Hadith or Quran verses from open-source APIs.
+Work: Randomly chooses between AlQuran Cloud API and Fawaz Ahmed Hadith API. Checks against used IDs to prevent duplicates.
+Output: A dictionary containing 'id', 'arabic', 'english', and 'reference'.

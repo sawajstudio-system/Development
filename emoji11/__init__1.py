@@ -1,1 +1,0 @@
-from emoji11.emoji_loader_worker2 import get_badge_dot, get_islamic_emojis
