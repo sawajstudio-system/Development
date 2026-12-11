@@ -1,5 +1,5 @@
 File Name: gradient5.py
 Folder: cta_3_to_5sec10
-Purpose: Single-responsibility worker for Sawaj Studio video automation.
+Purpose: Single-task worker module for Sawaj Studio automatic Hadith video bot.
 Functions/Exports: apply_fx
-Note: Maintained automatically without deleting any repository files.
+Note: Preserves all existing repository files without deletion.

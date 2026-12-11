@@ -1,5 +1,5 @@
 File Name: clip_cutter_worker3.py
 Folder: engine12
-Purpose: Single-responsibility worker for Sawaj Studio video automation.
+Purpose: Single-task worker module for Sawaj Studio automatic Hadith video bot.
 Functions/Exports: status
-Note: Maintained automatically without deleting any repository files.
+Note: Preserves all existing repository files without deletion.

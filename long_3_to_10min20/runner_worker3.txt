@@ -1,5 +1,5 @@
 File Name: runner_worker3.py
 Folder: long_3_to_10min20
-Purpose: Single-responsibility worker for Sawaj Studio video automation.
+Purpose: Single-task worker module for Sawaj Studio automatic Hadith video bot.
 Functions/Exports: run
-Note: Maintained automatically without deleting any repository files.
+Note: Preserves all existing repository files without deletion.

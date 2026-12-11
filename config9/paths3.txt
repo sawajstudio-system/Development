@@ -1,5 +1,5 @@
 File Name: paths3.py
 Folder: config9
-Purpose: Single-responsibility worker for Sawaj Studio video automation.
+Purpose: Single-task worker module for Sawaj Studio automatic Hadith video bot.
 Functions/Exports: track_used
-Note: Maintained automatically without deleting any repository files.
+Note: Preserves all existing repository files without deletion.

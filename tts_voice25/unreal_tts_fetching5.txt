@@ -1,5 +1,5 @@
 File Name: unreal_tts_fetching5.py
 Folder: tts_voice25
-Purpose: Single-responsibility worker for Sawaj Studio video automation.
+Purpose: Single-task worker module for Sawaj Studio automatic Hadith video bot.
 Functions/Exports: generate_unreal_tts
-Note: Maintained automatically without deleting any repository files.
+Note: Preserves all existing repository files without deletion.

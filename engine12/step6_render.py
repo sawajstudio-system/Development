@@ -5,73 +5,175 @@ import requests
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 from config9.paths3 import TEMP_DIR, track_used
 
-def _build_cinematic_card(kind: str, logo_path: str) -> str:
-    themes = [
-        {"bg": (8, 13, 26), "glow": (0, 215, 255), "accent": (255, 215, 70), "text": (255, 255, 255)},
-        {"bg": (20, 10, 32), "glow": (255, 75, 155), "accent": (90, 240, 220), "text": (255, 248, 252)},
-        {"bg": (7, 24, 20), "glow": (50, 255, 165), "accent": (255, 220, 90), "text": (245, 255, 250)},
-        {"bg": (24, 14, 16), "glow": (255, 175, 50), "accent": (110, 225, 255), "text": (255, 255, 255)},
-        {"bg": (11, 15, 24), "glow": (130, 110, 255), "accent": (0, 245, 212), "text": (255, 255, 255)},
+def _build_dynamic_outro(logo_path: str) -> str:
+    layouts = [
+        {
+            "bg": (9, 14, 28),
+            "glow": (0, 210, 255),
+            "accent": (255, 215, 75),
+            "text": (255, 255, 255),
+            "hi": random.choice(["जज़ाकल्लाह ख़ैर", "अल्लाह आपको बरकत दे", "नेक अमल जारी रखें"]),
+            "en": random.choice(["JAZAKALLAH KHAIR", "MAY ALLAH BLESS YOU", "KEEP GROWING IN FAITH"]),
+            "style": "double_ring",
+        },
+        {
+            "bg": (22, 11, 34),
+            "glow": (255, 70, 150),
+            "accent": (90, 245, 220),
+            "text": (255, 248, 252),
+            "hi": random.choice(["दुआओं में याद रखें", "हक़ और सब्र के साथ", "रोज़ाना नया पैग़ाम"]),
+            "en": random.choice(["REMEMBER IN DUA", "TRUTH & PATIENCE", "DAILY WISDOM"]),
+            "style": "corner_frame",
+        },
+        {
+            "bg": (7, 25, 20),
+            "glow": (55, 255, 170),
+            "accent": (255, 220, 95),
+            "text": (245, 255, 250),
+            "hi": random.choice(["अल्लाह हिदायत और नूर दे", "सच्चाई की राह पर चलें", "ख़ैर फैलाते रहें"]),
+            "en": random.choice(["GUIDANCE & LIGHT", "PATH OF TRUTH", "SHARE THE KHAIR"]),
+            "style": "center_arc",
+        },
     ]
-    th = random.choice(themes)
+    cfg = random.choice(layouts)
     font_en = random.choice(["fonts/Montserrat-Bold.ttf", "fonts/Oswald-Bold.ttf", "fonts/Cairo-Bold.ttf"])
     font_hi = random.choice(["fonts/NotoSansDevanagari-Bold.ttf", "fonts/Mukta-Bold.ttf"])
 
-    img = Image.new("RGBA", (1080, 1920), th["bg"] + (255,))
-    glow = Image.new("RGBA", (1080, 1920), (0, 0, 0, 0))
-    gd = ImageDraw.Draw(glow)
-    gd.ellipse([120, 520, 960, 1360], fill=th["glow"] + (65,))
-    gd.ellipse([260, 720, 820, 1280], fill=th["accent"] + (35,))
-    glow = glow.filter(ImageFilter.GaussianBlur(130))
-    img = Image.alpha_composite(img, glow)
+    img = Image.new("RGBA", (1080, 1920), cfg["bg"] + (255,))
+    glow_layer = Image.new("RGBA", (1080, 1920), (0, 0, 0, 0))
+    gd = ImageDraw.Draw(glow_layer)
+    gx = random.choice([340, 540, 740])
+    gy = random.choice([780, 960, 1120])
+    gd.ellipse([gx - 420, gy - 420, gx + 420, gy + 420], fill=cfg["glow"] + (70,))
+    glow_layer = glow_layer.filter(ImageFilter.GaussianBlur(135))
+    img = Image.alpha_composite(img, glow_layer)
+
+    draw = ImageDraw.Draw(img)
+    if cfg["style"] == "double_ring":
+        draw.ellipse([150, 570, 930, 1350], outline=cfg["accent"] + (160,), width=5)
+        draw.ellipse([180, 600, 900, 1320], outline=cfg["glow"] + (110,), width=2)
+    elif cfg["style"] == "corner_frame":
+        draw.rounded_rectangle([90, 540, 990, 1380], radius=48, outline=cfg["accent"] + (180,), width=4)
+    else:
+        draw.arc([160, 580, 920, 1340], start=20, end=340, fill=cfg["accent"] + (200,), width=6)
+
+    try:
+        f_hi = ImageFont.truetype(font_hi, 58)
+        f_en = ImageFont.truetype(font_en, 74)
+        f_brand = ImageFont.truetype(font_en, 40)
+    except Exception:
+        f_hi = f_en = f_brand = ImageFont.load_default()
+
+    if logo_path and os.path.exists(logo_path):
+        try:
+            lg = Image.open(logo_path).convert("RGBA")
+            lg.thumbnail((185, 185))
+            img.alpha_composite(lg, ((1080 - lg.width) // 2, 645))
+        except Exception:
+            pass
+
+    draw.text((540, 910), cfg["hi"], font=f_hi, fill=cfg["accent"], anchor="mm")
+    draw.text((540, 1025), cfg["en"], font=f_en, fill=cfg["text"], anchor="mm")
+    draw.text((540, 1145), "SAWAJ STUDIO • AUTOMATIC HADITH BOT", font=f_brand, fill=(210, 220, 235), anchor="mm")
+
+    out_p = TEMP_DIR / f"outro_{random.randint(1000, 9999)}.png"
+    img.convert("RGB").save(out_p, quality=95)
+    return str(out_p)
+
+def _build_dynamic_cta(logo_path: str) -> str:
+    cta_presets = [
+        {
+            "bg": (12, 16, 30),
+            "glow": (255, 195, 45),
+            "btn": (255, 195, 45),
+            "btn_txt": (15, 18, 28),
+            "top_hi": "इस हदीस को आगे शेयर करें",
+            "cta_txt": random.choice(["SUBSCRIBE • LIKE • SHARE", "FOLLOW FOR DAILY HADITH", "JOIN THE KHAIR JOURNEY"]),
+        },
+        {
+            "bg": (24, 12, 34),
+            "glow": (0, 225, 255),
+            "btn": (0, 225, 255),
+            "btn_txt": (10, 15, 25),
+            "top_hi": "रोज़ाना सही हदीस और क़ुरआन",
+            "cta_txt": random.choice(["SUBSCRIBE NOW", "SHARE WITH LOVED ONES", "STAY CONNECTED"]),
+        },
+        {
+            "bg": (8, 24, 22),
+            "glow": (255, 95, 155),
+            "btn": (255, 95, 155),
+            "btn_txt": (255, 255, 255),
+            "top_hi": "सवाब की नीयत से पहुँचाएँ",
+            "cta_txt": random.choice(["LIKE & SUBSCRIBE", "SHARE THE MESSAGE", "DAILY ISLAMIC BOT"]),
+        },
+    ]
+    preset = random.choice(cta_presets)
+    font_en = random.choice(["fonts/Montserrat-Bold.ttf", "fonts/Oswald-Bold.ttf", "fonts/Cairo-Bold.ttf"])
+    font_hi = random.choice(["fonts/NotoSansDevanagari-Bold.ttf", "fonts/Mukta-Bold.ttf"])
+
+    img = Image.new("RGBA", (1080, 1920), preset["bg"] + (255,))
+    glow_l = Image.new("RGBA", (1080, 1920), (0, 0, 0, 0))
+    gd = ImageDraw.Draw(glow_l)
+    gd.ellipse([160, 580, 920, 1340], fill=preset["glow"] + (65,))
+    glow_l = glow_l.filter(ImageFilter.GaussianBlur(130))
+    img = Image.alpha_composite(img, glow_l)
 
     draw = ImageDraw.Draw(img)
     try:
-        f_title = ImageFont.truetype(font_en, 84)
-        f_sub_hi = ImageFont.truetype(font_hi, 52)
-        f_sub_en = ImageFont.truetype(font_en, 40)
+        f_hi = ImageFont.truetype(font_hi, 54)
+        f_btn = ImageFont.truetype(font_en, 46)
+        f_sub = ImageFont.truetype(font_en, 38)
     except Exception:
-        f_title = f_sub_hi = f_sub_en = ImageFont.load_default()
+        f_hi = f_btn = f_sub = ImageFont.load_default()
 
-    if kind == "intro":
-        if logo_path and os.path.exists(logo_path):
-            try:
-                lg = Image.open(logo_path).convert("RGBA")
-                lg.thumbnail((270, 270))
-                img.alpha_composite(lg, ((1080 - lg.width) // 2, 520))
-            except Exception:
-                pass
-        draw.text((540, 890), "SAWAJ STUDIO", font=f_title, fill=th["text"], anchor="mm")
-        draw.text((540, 1005), random.choice(["सही हदीस और क़ुरआन", "Daily Islamic Wisdom"]), font=f_sub_hi, fill=th["accent"], anchor="mm")
+    draw.rounded_rectangle([120, 700, 960, 1220], radius=44, fill=(14, 18, 28, 220), outline=preset["glow"] + (220,), width=4)
+    draw.text((540, 815), preset["top_hi"], font=f_hi, fill=(255, 255, 255), anchor="mm")
+    draw.rounded_rectangle([185, 905, 895, 1025], radius=30, fill=preset["btn"] + (255,))
+    draw.text((540, 965), preset["cta_txt"], font=f_btn, fill=preset["btn_txt"], anchor="mm")
+    draw.text((540, 1125), "@SawajStudio", font=f_sub, fill=preset["glow"], anchor="mm")
 
-    elif kind == "outro":
-        ring_r = random.choice([340, 380, 410])
-        draw.ellipse([540 - ring_r, 960 - ring_r, 540 + ring_r, 960 + ring_r], outline=th["accent"] + (140,), width=5)
-        draw.ellipse([540 - ring_r + 22, 960 - ring_r + 22, 540 + ring_r - 22, 960 + ring_r - 22], outline=th["glow"] + (90,), width=2)
-        if logo_path and os.path.exists(logo_path):
-            try:
-                lg = Image.open(logo_path).convert("RGBA")
-                lg.thumbnail((170, 170))
-                img.alpha_composite(lg, ((1080 - lg.width) // 2, 650))
-            except Exception:
-                pass
-        outro_hi = random.choice(["जज़ाकल्लाह ख़ैर", "अल्लाह हमें अमल की तौफ़ीक़ दे", "दुआओं में याद रखें"])
-        outro_en = random.choice(["JazakAllah Khair", "May Allah Bless You", "Peace & Guidance"])
-        draw.text((540, 910), outro_hi, font=f_sub_hi, fill=th["accent"], anchor="mm")
-        draw.text((540, 1020), outro_en, font=f_title, fill=th["text"], anchor="mm")
-        draw.text((540, 1130), "SAWAJ STUDIO", font=f_sub_en, fill=(210, 220, 235), anchor="mm")
+    out_p = TEMP_DIR / f"cta_{random.randint(1000, 9999)}.png"
+    img.convert("RGB").save(out_p, quality=95)
+    return str(out_p)
 
-    else:
-        # Rich CTA Card
-        draw.rounded_rectangle([130, 740, 950, 1180], radius=42, fill=(15, 20, 35, 210), outline=th["accent"] + (220,), width=5)
-        cta_top = random.choice(["सवाब की नीयत से शेयर करें", "रोज़ाना सही हदीस सुनें", "इस पैग़ाम को आगे पहुँचाएँ"])
-        cta_btn = random.choice(["SUBSCRIBE & SHARE", "FOLLOW @SAWAJSTUDIO", "LIKE • SHARE • SUBSCRIBE"])
-        draw.text((540, 845), cta_top, font=f_sub_hi, fill=th["text"], anchor="mm")
-        draw.rounded_rectangle([200, 930, 880, 1045], radius=28, fill=th["accent"] + (255,))
-        draw.text((540, 987), cta_btn, font=f_sub_en, fill=(12, 16, 28), anchor="mm")
-        draw.text((540, 1115), "@SawajStudio", font=f_sub_en, fill=th["glow"], anchor="mm")
+def _build_dynamic_intro(logo_path: str) -> str:
+    intro_presets = [
+        {"bg": (9, 14, 28), "glow": (0, 215, 255), "accent": (255, 215, 75), "tag": "AUTHENTIC HADITH & QURAN"},
+        {"bg": (22, 11, 34), "glow": (255, 80, 160), "accent": (90, 245, 220), "tag": "DAILY SPIRITUAL WISDOM"},
+        {"bg": (7, 25, 20), "glow": (55, 255, 170), "accent": (255, 220, 95), "tag": "PURE ISLAMIC GUIDANCE"},
+    ]
+    p = random.choice(intro_presets)
+    font_en = random.choice(["fonts/Montserrat-Bold.ttf", "fonts/Oswald-Bold.ttf", "fonts/Cairo-Bold.ttf"])
+    font_hi = random.choice(["fonts/NotoSansDevanagari-Bold.ttf", "fonts/Mukta-Bold.ttf"])
 
-    out_p = TEMP_DIR / f"{kind}_{random.randint(1000, 9999)}.png"
+    img = Image.new("RGBA", (1080, 1920), p["bg"] + (255,))
+    glow_l = Image.new("RGBA", (1080, 1920), (0, 0, 0, 0))
+    gd = ImageDraw.Draw(glow_l)
+    gd.ellipse([140, 540, 940, 1340], fill=p["glow"] + (70,))
+    glow_l = glow_l.filter(ImageFilter.GaussianBlur(130))
+    img = Image.alpha_composite(img, glow_l)
+
+    draw = ImageDraw.Draw(img)
+    try:
+        f_big = ImageFont.truetype(font_en, 84)
+        f_hi = ImageFont.truetype(font_hi, 52)
+        f_en = ImageFont.truetype(font_en, 38)
+    except Exception:
+        f_big = f_hi = f_en = ImageFont.load_default()
+
+    if logo_path and os.path.exists(logo_path):
+        try:
+            lg = Image.open(logo_path).convert("RGBA")
+            lg.thumbnail((270, 270))
+            img.alpha_composite(lg, ((1080 - lg.width) // 2, 520))
+        except Exception:
+            pass
+
+    draw.text((540, 895), "SAWAJ STUDIO", font=f_big, fill=(255, 255, 255), anchor="mm")
+    draw.text((540, 1005), "असली हदीस • पाक पैग़ाम", font=f_hi, fill=p["accent"], anchor="mm")
+    draw.text((540, 1110), p["tag"], font=f_en, fill=p["glow"], anchor="mm")
+
+    out_p = TEMP_DIR / f"intro_{random.randint(1000, 9999)}.png"
     img.convert("RGB").save(out_p, quality=95)
     return str(out_p)
 
@@ -93,9 +195,9 @@ def render_video(stock_vids: list, voice_path: str, ass_file: str, total_dur: fl
 
     logo_path = "logo19/logo_transparent.png" if os.path.exists("logo19/logo_transparent.png") else ("logo19/logo.png" if os.path.exists("logo19/logo.png") else "")
 
-    intro_img = _build_cinematic_card("intro", logo_path)
-    outro_img = _build_cinematic_card("outro", logo_path)
-    cta_img = _build_cinematic_card("cta", logo_path)
+    intro_img = _build_dynamic_intro(logo_path)
+    outro_img = _build_dynamic_outro(logo_path)
+    cta_img = _build_dynamic_cta(logo_path)
 
     bgm_path = TEMP_DIR / "bgm.mp3"
     has_bgm = False
@@ -148,8 +250,8 @@ def render_video(stock_vids: list, voice_path: str, ass_file: str, total_dur: fl
 
     outro_in = 1 + len(clips)
     cta_in = 2 + len(clips)
-    filters.append(f"[{outro_in}:v]scale=1080:1920,zoompan=z='min(zoom+0.001,1.2)':d=90:s=1080x1920:fps=30,setsar=1,fade=t=in:st=0:d=0.5,fade=t=out:st=2.5:d=0.5[v_outro]")
-    filters.append(f"[{cta_in}:v]scale=1080:1920,zoompan=z='min(zoom+0.001,1.2)':d=90:s=1080x1920:fps=30,setsar=1,fade=t=in:st=0:d=0.5[v_cta]")
+    filters.append(f"[{outro_in}:v]scale=1080:1920,zoompan=z='min(zoom+0.0012,1.25)':d=90:s=1080x1920:fps=30,setsar=1,fade=t=in:st=0:d=0.5,fade=t=out:st=2.5:d=0.5[v_outro]")
+    filters.append(f"[{cta_in}:v]scale=1080:1920,zoompan=z='min(zoom+0.0012,1.25)':d=90:s=1080x1920:fps=30,setsar=1,fade=t=in:st=0:d=0.5[v_cta]")
     concat_chain += "[v_outro][v_cta]"
 
     total_v_parts = 1 + len(clips) + 2

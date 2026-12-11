@@ -1,5 +1,5 @@
 File Name: emoji_loader_worker2.py
 Folder: emoji11
-Purpose: Single-responsibility worker for Sawaj Studio video automation.
+Purpose: Single-task worker module for Sawaj Studio automatic Hadith video bot.
 Functions/Exports: get_badge_dot, get_islamic_emojis
-Note: Maintained automatically without deleting any repository files.
+Note: Preserves all existing repository files without deletion.

@@ -1,5 +1,5 @@
 File Name: gdrive_retry_worker4.py
 Folder: gdrive_upload15
-Purpose: Single-responsibility worker for Sawaj Studio video automation.
+Purpose: Single-task worker module for Sawaj Studio automatic Hadith video bot.
 Functions/Exports: helper
-Note: Maintained automatically without deleting any repository files.
+Note: Preserves all existing repository files without deletion.

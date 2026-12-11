@@ -1,5 +1,5 @@
 File Name: error_collector3.py
 Folder: error_monitor14
-Purpose: Single-responsibility worker for Sawaj Studio video automation.
+Purpose: Single-task worker module for Sawaj Studio automatic Hadith video bot.
 Functions/Exports: check
-Note: Maintained automatically without deleting any repository files.
+Note: Preserves all existing repository files without deletion.

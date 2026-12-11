@@ -4,6 +4,7 @@ from config9.paths3 import TEMP_DIR, track_used
 from engine12.history_worker6 import load_used_ids, save_used_id
 from islamic_data18.get_hadith_fetching3 import fetch_daily_islamic_content
 from ai_text6.step2_script import get_script
+from ai_text6.social_caption_worker11 import generate_social_caption
 from tts_voice25.step3_audio import generate_audio
 from stock_media23.step4_video import get_videos
 from engine12.step5_subtitle import create_ass
@@ -23,20 +24,21 @@ def send_tg(msg: str) -> None:
 def run(mode: str = "story") -> None:
     track_used("engine12/orchestrator.py")
     TEMP_DIR.mkdir(parents=True, exist_ok=True)
-    send_tg(f"🚀 <b>Sawaj Studio Started</b> | Mode: <b>{mode}</b>")
+    send_tg(f"🤖 <b>Sawaj Hadith Bot Started</b> | Mode: <b>{mode}</b>")
 
     try:
         used_ids = load_used_ids()
         content = fetch_daily_islamic_content(used_ids)
         if content.get("id"):
             save_used_id(content["id"])
-        send_tg(f"✅ <b>1/6 Content Loaded:</b> {content.get('reference', 'Authentic Source')}")
+        send_tg(f"✅ <b>1/6 New Authentic Content:</b> {content.get('reference', 'Islamic Source')} (<code>{content.get('id')}</code>)")
 
         script = get_script(content, mode)
-        send_tg("✅ <b>2/6 Hindi Narration & 2-Word Segments Ready</b>")
+        caption = generate_social_caption(content, mode)
+        send_tg("✅ <b>2/6 Script + Social Media Caption Ready</b>")
 
         voice_path, total_dur, timings = generate_audio(script.get("segments", []), script.get("hindi_narration", ""))
-        send_tg(f"✅ <b>3/6 Hindi Audio Ready</b> ({int(total_dur)}s)")
+        send_tg(f"✅ <b>3/6 100% Hindi Audio Sync Ready</b> ({int(total_dur)}s)")
 
         vids = get_videos(mode)
         send_tg(f"✅ <b>4/6 Background Clips Ready</b> ({len(vids)} clips)")
@@ -45,15 +47,16 @@ def run(mode: str = "story") -> None:
         send_tg("✅ <b>5/6 Typing Subtitles Ready</b>")
 
         final_vid = render_video(vids, voice_path, ass_path, total_dur, mode)
-        send_tg("✅ <b>6/6 Video Rendered</b>")
+        send_tg("✅ <b>6/6 Video Rendered (Intro, Outro & CTA Ready)</b>")
 
         drive_id = upload_to_gdrive(final_vid, mode)
         if drive_id:
-            send_tg(f"🎉 <b>Uploaded to Google Drive</b>\nhttps://drive.google.com/file/d/{drive_id}/view")
+            drive_link = f"https://drive.google.com/file/d/{drive_id}/view"
+            send_tg(f"🎉 <b>Video Ready & Uploaded!</b>\n<a href='{drive_link}'>Watch Video on Google Drive</a>\n\n📱 <b>Social Caption:</b>\n{caption}")
         else:
-            send_tg("⚠️ <b>Video Rendered</b> (GDrive upload skipped or missing credentials)")
+            send_tg(f"⚠️ <b>Video Rendered</b> (GDrive skipped/missing)\n\n📱 <b>Social Caption:</b>\n{caption}")
     except Exception as exc:
-        send_tg(f"❌ <b>Pipeline Failed:</b> {str(exc)}")
+        send_tg(f"❌ <b>Bot Error:</b> {str(exc)}")
         raise
 
 if __name__ == "__main__":
