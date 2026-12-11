@@ -1,58 +1,62 @@
 import asyncio
-import re
 import subprocess
 import edge_tts
 from config9.paths3 import TEMP_DIR, track_used
-from hindi16.hindi_tts_config5 import get_hindi_voice_settings
 
-def _segment_weight(seg: dict) -> float:
-    hi = (seg or {}).get("hi", "")
-    words = [w for w in hi.split() if w]
-    pause_bonus = 0.25 if re.search(r"[।.?!,]", hi) else 0.0
-    return max(1.0, float(len(words)) + pause_bonus)
+def _probe_dur(path_str: str) -> float:
+    out = subprocess.check_output(
+        [
+            "ffprobe", "-v", "error",
+            "-show_entries", "format=duration",
+            "-of", "default=noprint_wrappers=1:nokey=1",
+            path_str,
+        ],
+        text=True,
+    ).strip()
+    return max(0.35, float(out))
+
+async def _synth_all_clips(segments: list, voice: str) -> list:
+    clip_files = []
+    for idx, seg in enumerate(segments):
+        hi_phrase = (seg.get("hi") or "सच्ची बात").strip()
+        clip_path = TEMP_DIR / f"seg_voice_{idx:04d}.mp3"
+        try:
+            comm = edge_tts.Communicate(text=hi_phrase, voice=voice, rate="+0%")
+            await comm.save(str(clip_path))
+        except Exception:
+            subprocess.run(
+                ["ffmpeg", "-y", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo", "-t", "1.1", "-q:a", "6", "-acodec", "libmp3lame", str(clip_path)],
+                check=True,
+            )
+        clip_files.append(str(clip_path))
+    return clip_files
 
 def generate_audio(segments: list, full_narration: str) -> tuple:
     track_used("tts_voice25/step3_audio.py")
-    out_path = TEMP_DIR / "voiceover.mp3"
-    cfg = get_hindi_voice_settings()
-    voice_name = "hi-IN-MadhurNeural"
-    rate = cfg.get("rate", "+0%")
-    pitch = cfg.get("pitch", "+0Hz")
+    segs = segments or [{"ar": "كلام الله", "hi": "सच्ची बात", "en": "True words"}]
+    hindi_voice = "hi-IN-MadhurNeural"
 
-    try:
-        async def _synth():
-            comm = edge_tts.Communicate(text=full_narration, voice=voice_name, rate=rate, pitch=pitch)
-            await comm.save(str(out_path))
-
-        asyncio.run(_synth())
-        total_dur = float(
-            subprocess.check_output(
-                [
-                    "ffprobe", "-v", "error",
-                    "-show_entries", "format=duration",
-                    "-of", "default=noprint_wrappers=1:nokey=1",
-                    str(out_path),
-                ],
-                text=True,
-            ).strip()
-        )
-        total_dur = max(total_dur, 6.0)
-    except Exception:
-        total_dur = max(12.0, float(len((full_narration or "").split()) * 0.45))
-        subprocess.run(
-            ["ffmpeg", "-y", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo", "-t", str(total_dur), "-q:a", "6", "-acodec", "libmp3lame", str(out_path)],
-            check=True,
-        )
-
-    segs = segments or [{"hi": "सच्ची बात"}]
-    weights = [_segment_weight(s) for s in segs]
-    total_w = sum(weights) or float(len(segs))
+    clip_paths = asyncio.run(_synth_all_clips(segs, hindi_voice))
 
     timings = []
-    cursor = 3.0
-    for w in weights:
-        dur_i = total_dur * (w / total_w)
-        timings.append({"start": cursor, "end": cursor + dur_i})
-        cursor += dur_i
+    cursor = 3.0  # 3.0s Intro offset
+    concat_list = TEMP_DIR / "voice_concat.txt"
+    with open(concat_list, "w", encoding="utf-8") as cf:
+        for cp in clip_paths:
+            dur = _probe_dur(cp)
+            timings.append({"start": cursor, "end": cursor + dur})
+            cursor += dur
+            safe_cp = cp.replace("\\", "/").replace("'", "'\\''")
+            cf.write(f"file '{safe_cp}'\n")
 
-    return str(out_path), cursor, timings
+    out_voice = TEMP_DIR / "voiceover.mp3"
+    subprocess.run(
+        [
+            "ffmpeg", "-y", "-f", "concat", "-safe", "0",
+            "-i", str(concat_list),
+            "-ar", "44100", "-ac", "2", "-c:a", "libmp3lame", "-b:a", "192k",
+            str(out_voice),
+        ],
+        check=True,
+    )
+    return str(out_voice), cursor, timings

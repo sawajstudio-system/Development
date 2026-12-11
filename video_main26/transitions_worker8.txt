@@ -1,5 +1,5 @@
 File Name: transitions_worker8.py
 Folder: video_main26
-Purpose: Modular worker file for Sawaj Studio video automation.
+Purpose: Single-responsibility worker for Sawaj Studio video automation.
 Functions/Exports: get_fade_filter
-Policy: Preserves all existing repository files without deletion.
+Note: Maintained automatically without deleting any repository files.

@@ -1,5 +1,5 @@
 File Name: step5_subtitle.py
 Folder: engine12
-Purpose: Modular worker file for Sawaj Studio video automation.
-Functions/Exports: _fmt_ass_time, _typing_events, create_ass
-Policy: Preserves all existing repository files without deletion.
+Purpose: Single-responsibility worker for Sawaj Studio video automation.
+Functions/Exports: _fmt_ass, _two_words, create_ass
+Note: Maintained automatically without deleting any repository files.

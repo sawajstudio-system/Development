@@ -1,5 +1,5 @@
 File Name: fawaz_fetching2.py
 Folder: islamic_data18
-Purpose: Modular worker file for Sawaj Studio video automation.
+Purpose: Single-responsibility worker for Sawaj Studio video automation.
 Functions/Exports: fetch_fawaz_hadith
-Policy: Preserves all existing repository files without deletion.
+Note: Maintained automatically without deleting any repository files.

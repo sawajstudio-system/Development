@@ -1,5 +1,5 @@
 File Name: step3_audio.py
 Folder: tts_voice25
-Purpose: Modular worker file for Sawaj Studio video automation.
-Functions/Exports: _segment_weight, generate_audio
-Policy: Preserves all existing repository files without deletion.
+Purpose: Single-responsibility worker for Sawaj Studio video automation.
+Functions/Exports: _probe_dur, _synth_all_clips, generate_audio
+Note: Maintained automatically without deleting any repository files.

@@ -1,5 +1,5 @@
 File Name: cloudflare_fetching3.py
 Folder: ai_text6
-Purpose: Modular worker file for Sawaj Studio video automation.
+Purpose: Single-responsibility worker for Sawaj Studio video automation.
 Functions/Exports: call_cloudflare
-Policy: Preserves all existing repository files without deletion.
+Note: Maintained automatically without deleting any repository files.

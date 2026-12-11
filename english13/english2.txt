@@ -1,5 +1,5 @@
 File Name: english2.py
 Folder: english13
-Purpose: Modular worker file for Sawaj Studio video automation.
+Purpose: Single-responsibility worker for Sawaj Studio video automation.
 Functions/Exports: format_english
-Policy: Preserves all existing repository files without deletion.
+Note: Maintained automatically without deleting any repository files.

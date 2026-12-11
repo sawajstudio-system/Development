@@ -1,5 +1,5 @@
 File Name: pexels_video_fetching5.py
 Folder: stock_media23
-Purpose: Modular worker file for Sawaj Studio video automation.
+Purpose: Single-responsibility worker for Sawaj Studio video automation.
 Functions/Exports: _download_file, fetch_pexels_video
-Policy: Preserves all existing repository files without deletion.
+Note: Maintained automatically without deleting any repository files.

@@ -1,5 +1,5 @@
 File Name: health_check_worker5.py
 Folder: error_monitor14
-Purpose: Modular worker file for Sawaj Studio video automation.
+Purpose: Single-responsibility worker for Sawaj Studio video automation.
 Functions/Exports: check
-Policy: Preserves all existing repository files without deletion.
+Note: Maintained automatically without deleting any repository files.

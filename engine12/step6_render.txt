@@ -1,5 +1,5 @@
 File Name: step6_render.py
 Folder: engine12
-Purpose: Modular worker file for Sawaj Studio video automation.
-Functions/Exports: _build_card, render_video
-Policy: Preserves all existing repository files without deletion.
+Purpose: Single-responsibility worker for Sawaj Studio video automation.
+Functions/Exports: _build_cinematic_card, render_video
+Note: Maintained automatically without deleting any repository files.

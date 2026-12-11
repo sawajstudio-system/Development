@@ -1,5 +1,5 @@
 File Name: ffmpeg_render_worker5.py
 Folder: engine12
-Purpose: Modular worker file for Sawaj Studio video automation.
+Purpose: Single-responsibility worker for Sawaj Studio video automation.
 Functions/Exports: ensure_ffmpeg, probe_duration, build_solid_clip, concat_videos_safe
-Policy: Preserves all existing repository files without deletion.
+Note: Maintained automatically without deleting any repository files.

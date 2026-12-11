@@ -5,46 +5,75 @@ import requests
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 from config9.paths3 import TEMP_DIR, track_used
 
-def _build_card(title: str, subtitle: str, kind: str, logo_path: str) -> str:
-    bgs = [(9, 14, 28), (22, 12, 34), (7, 25, 22), (26, 14, 16), (12, 16, 24)]
-    bg = random.choice(bgs)
-    glow = random.choice([(0, 210, 255), (255, 200, 50), (60, 255, 170), (140, 120, 255)])
-    fg = random.choice([(255, 255, 255), (255, 223, 100), (190, 245, 255)])
-    font_file = random.choice(["fonts/Montserrat-Bold.ttf", "fonts/Oswald-Bold.ttf", "fonts/Cairo-Bold.ttf"])
+def _build_cinematic_card(kind: str, logo_path: str) -> str:
+    themes = [
+        {"bg": (8, 13, 26), "glow": (0, 215, 255), "accent": (255, 215, 70), "text": (255, 255, 255)},
+        {"bg": (20, 10, 32), "glow": (255, 75, 155), "accent": (90, 240, 220), "text": (255, 248, 252)},
+        {"bg": (7, 24, 20), "glow": (50, 255, 165), "accent": (255, 220, 90), "text": (245, 255, 250)},
+        {"bg": (24, 14, 16), "glow": (255, 175, 50), "accent": (110, 225, 255), "text": (255, 255, 255)},
+        {"bg": (11, 15, 24), "glow": (130, 110, 255), "accent": (0, 245, 212), "text": (255, 255, 255)},
+    ]
+    th = random.choice(themes)
+    font_en = random.choice(["fonts/Montserrat-Bold.ttf", "fonts/Oswald-Bold.ttf", "fonts/Cairo-Bold.ttf"])
+    font_hi = random.choice(["fonts/NotoSansDevanagari-Bold.ttf", "fonts/Mukta-Bold.ttf"])
 
-    img = Image.new("RGBA", (1080, 1920), bg + (255,))
-    glow_layer = Image.new("RGBA", (1080, 1920), (0, 0, 0, 0))
-    gdraw = ImageDraw.Draw(glow_layer)
-    gdraw.ellipse([140, 560, 940, 1360], fill=glow + (55,))
-    glow_layer = glow_layer.filter(ImageFilter.GaussianBlur(120))
-    img = Image.alpha_composite(img, glow_layer)
+    img = Image.new("RGBA", (1080, 1920), th["bg"] + (255,))
+    glow = Image.new("RGBA", (1080, 1920), (0, 0, 0, 0))
+    gd = ImageDraw.Draw(glow)
+    gd.ellipse([120, 520, 960, 1360], fill=th["glow"] + (65,))
+    gd.ellipse([260, 720, 820, 1280], fill=th["accent"] + (35,))
+    glow = glow.filter(ImageFilter.GaussianBlur(130))
+    img = Image.alpha_composite(img, glow)
 
     draw = ImageDraw.Draw(img)
     try:
-        f_big = ImageFont.truetype(font_file, 88)
-        f_sub = ImageFont.truetype(font_file, 44)
+        f_title = ImageFont.truetype(font_en, 84)
+        f_sub_hi = ImageFont.truetype(font_hi, 52)
+        f_sub_en = ImageFont.truetype(font_en, 40)
     except Exception:
-        f_big = f_sub = ImageFont.load_default()
+        f_title = f_sub_hi = f_sub_en = ImageFont.load_default()
 
-    if kind == "intro" and logo_path and os.path.exists(logo_path):
-        try:
-            lg = Image.open(logo_path).convert("RGBA")
-            lg.thumbnail((280, 280))
-            img.alpha_composite(lg, ((1080 - lg.width) // 2, 540))
-        except Exception:
-            pass
-        draw.text((540, 920), title, font=f_big, fill=fg, anchor="mm")
-        draw.text((540, 1040), subtitle, font=f_sub, fill=(210, 220, 235), anchor="mm")
+    if kind == "intro":
+        if logo_path and os.path.exists(logo_path):
+            try:
+                lg = Image.open(logo_path).convert("RGBA")
+                lg.thumbnail((270, 270))
+                img.alpha_composite(lg, ((1080 - lg.width) // 2, 520))
+            except Exception:
+                pass
+        draw.text((540, 890), "SAWAJ STUDIO", font=f_title, fill=th["text"], anchor="mm")
+        draw.text((540, 1005), random.choice(["सही हदीस और क़ुरआन", "Daily Islamic Wisdom"]), font=f_sub_hi, fill=th["accent"], anchor="mm")
+
     elif kind == "outro":
-        draw.text((540, 900), title, font=f_big, fill=fg, anchor="mm")
-        draw.text((540, 1030), subtitle, font=f_sub, fill=(210, 220, 235), anchor="mm")
-    else:
-        draw.text((540, 900), title, font=f_big, fill=glow, anchor="mm")
-        draw.text((540, 1030), subtitle, font=f_sub, fill=fg, anchor="mm")
+        ring_r = random.choice([340, 380, 410])
+        draw.ellipse([540 - ring_r, 960 - ring_r, 540 + ring_r, 960 + ring_r], outline=th["accent"] + (140,), width=5)
+        draw.ellipse([540 - ring_r + 22, 960 - ring_r + 22, 540 + ring_r - 22, 960 + ring_r - 22], outline=th["glow"] + (90,), width=2)
+        if logo_path and os.path.exists(logo_path):
+            try:
+                lg = Image.open(logo_path).convert("RGBA")
+                lg.thumbnail((170, 170))
+                img.alpha_composite(lg, ((1080 - lg.width) // 2, 650))
+            except Exception:
+                pass
+        outro_hi = random.choice(["जज़ाकल्लाह ख़ैर", "अल्लाह हमें अमल की तौफ़ीक़ दे", "दुआओं में याद रखें"])
+        outro_en = random.choice(["JazakAllah Khair", "May Allah Bless You", "Peace & Guidance"])
+        draw.text((540, 910), outro_hi, font=f_sub_hi, fill=th["accent"], anchor="mm")
+        draw.text((540, 1020), outro_en, font=f_title, fill=th["text"], anchor="mm")
+        draw.text((540, 1130), "SAWAJ STUDIO", font=f_sub_en, fill=(210, 220, 235), anchor="mm")
 
-    out_file = TEMP_DIR / f"{kind}_{random.randint(1000, 9999)}.png"
-    img.convert("RGB").save(out_file, quality=95)
-    return str(out_file)
+    else:
+        # Rich CTA Card
+        draw.rounded_rectangle([130, 740, 950, 1180], radius=42, fill=(15, 20, 35, 210), outline=th["accent"] + (220,), width=5)
+        cta_top = random.choice(["सवाब की नीयत से शेयर करें", "रोज़ाना सही हदीस सुनें", "इस पैग़ाम को आगे पहुँचाएँ"])
+        cta_btn = random.choice(["SUBSCRIBE & SHARE", "FOLLOW @SAWAJSTUDIO", "LIKE • SHARE • SUBSCRIBE"])
+        draw.text((540, 845), cta_top, font=f_sub_hi, fill=th["text"], anchor="mm")
+        draw.rounded_rectangle([200, 930, 880, 1045], radius=28, fill=th["accent"] + (255,))
+        draw.text((540, 987), cta_btn, font=f_sub_en, fill=(12, 16, 28), anchor="mm")
+        draw.text((540, 1115), "@SawajStudio", font=f_sub_en, fill=th["glow"], anchor="mm")
+
+    out_p = TEMP_DIR / f"{kind}_{random.randint(1000, 9999)}.png"
+    img.convert("RGB").save(out_p, quality=95)
+    return str(out_p)
 
 def render_video(stock_vids: list, voice_path: str, ass_file: str, total_dur: float, mode: str) -> str:
     track_used("engine12/step6_render.py")
@@ -64,9 +93,9 @@ def render_video(stock_vids: list, voice_path: str, ass_file: str, total_dur: fl
 
     logo_path = "logo19/logo_transparent.png" if os.path.exists("logo19/logo_transparent.png") else ("logo19/logo.png" if os.path.exists("logo19/logo.png") else "")
 
-    intro_img = _build_card("SAWAJ STUDIO", random.choice(["Authentic Wisdom", "Daily Reflection", "Pure Guidance"]), "intro", logo_path)
-    outro_img = _build_card("JAZAKALLAH KHAIR", random.choice(["Share the Good", "May Allah Bless You"]), "outro", logo_path)
-    cta_img = _build_card("SUBSCRIBE NOW", "@SawajStudio", "cta", logo_path)
+    intro_img = _build_cinematic_card("intro", logo_path)
+    outro_img = _build_cinematic_card("outro", logo_path)
+    cta_img = _build_cinematic_card("cta", logo_path)
 
     bgm_path = TEMP_DIR / "bgm.mp3"
     has_bgm = False
@@ -84,9 +113,7 @@ def render_video(stock_vids: list, voice_path: str, ass_file: str, total_dur: fl
     main_sec = max(6.0, float(total_dur) - intro_sec)
     per_clip = max(2.0, main_sec / len(clips))
 
-    inputs = [
-        "-loop", "1", "-t", str(intro_sec), "-i", intro_img,
-    ]
+    inputs = ["-loop", "1", "-t", str(intro_sec), "-i", intro_img]
     for c in clips:
         inputs.extend(["-stream_loop", "-1", "-i", c])
     inputs.extend([
@@ -110,7 +137,7 @@ def render_video(stock_vids: list, voice_path: str, ass_file: str, total_dur: fl
         wm_idx = idx_cursor
 
     filters = [
-        f"[0:v]scale=1080:1920,zoompan=z='min(zoom+0.0015,1.35)':d=90:s=1080x1920:fps=30,setsar=1,fade=t=in:st=0:d=0.6,fade=t=out:st=2.4:d=0.6[v_intro]"
+        "[0:v]scale=1080:1920,zoompan=z='min(zoom+0.0015,1.35)':d=90:s=1080x1920:fps=30,setsar=1,fade=t=in:st=0:d=0.6,fade=t=out:st=2.4:d=0.6[v_intro]"
     ]
     concat_chain = "[v_intro]"
     for i in range(len(clips)):
@@ -121,8 +148,8 @@ def render_video(stock_vids: list, voice_path: str, ass_file: str, total_dur: fl
 
     outro_in = 1 + len(clips)
     cta_in = 2 + len(clips)
-    filters.append(f"[{outro_in}:v]scale=1080:1920,fps=30,setsar=1,fade=t=in:st=0:d=0.5[v_outro]")
-    filters.append(f"[{cta_in}:v]scale=1080:1920,fps=30,setsar=1,fade=t=in:st=0:d=0.5[v_cta]")
+    filters.append(f"[{outro_in}:v]scale=1080:1920,zoompan=z='min(zoom+0.001,1.2)':d=90:s=1080x1920:fps=30,setsar=1,fade=t=in:st=0:d=0.5,fade=t=out:st=2.5:d=0.5[v_outro]")
+    filters.append(f"[{cta_in}:v]scale=1080:1920,zoompan=z='min(zoom+0.001,1.2)':d=90:s=1080x1920:fps=30,setsar=1,fade=t=in:st=0:d=0.5[v_cta]")
     concat_chain += "[v_outro][v_cta]"
 
     total_v_parts = 1 + len(clips) + 2
@@ -131,7 +158,7 @@ def render_video(stock_vids: list, voice_path: str, ass_file: str, total_dur: fl
     sub_target = "[v_base]"
     if wm_idx is not None:
         filters.append(f"[{wm_idx}:v]scale=170:-1,format=rgba,colorchannelmixer=aa=0.55[v_wm]")
-        filters.append(f"[v_base][v_wm]overlay=W-w-36:36[v_wm_done]")
+        filters.append("[v_base][v_wm]overlay=W-w-36:36[v_wm_done]")
         sub_target = "[v_wm_done]"
 
     safe_ass = str(ass_file).replace("\\", "/").replace(":", "\\:")

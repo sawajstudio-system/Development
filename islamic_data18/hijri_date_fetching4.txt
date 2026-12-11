@@ -1,5 +1,5 @@
 File Name: hijri_date_fetching4.py
 Folder: islamic_data18
-Purpose: Modular worker file for Sawaj Studio video automation.
+Purpose: Single-responsibility worker for Sawaj Studio video automation.
 Functions/Exports: get_hijri_date
-Policy: Preserves all existing repository files without deletion.
+Note: Maintained automatically without deleting any repository files.
