@@ -1,4 +1,1 @@
-File Name: step6_render.py
-Purpose: The final video rendering engine using FFmpeg.
-Work: Generates cinematic intro/outro cards. Mixes voiceover with BGM. Applies zoompan (zoom-in) on the intro. Merges stock videos and overlays subtitles.
-Output: The final MP4 video file.
+File: step6_render.py - Purpose: Combines Intro, Videos, Outro, CTA, BGM, Logo using FFmpeg.

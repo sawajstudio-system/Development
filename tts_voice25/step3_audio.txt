@@ -1,4 +1,1 @@
-File Name: step3_audio.py
-Purpose: Generates Hindi voiceovers.
-Work: Creates a separate MP3 for each 2-3 word segment using Edge TTS. Measures the exact duration of each audio clip. Concatenates all clips into a final voiceover.mp3.
-Output: Path to the final audio, total duration, and precise timings for sync.
+File: step3_audio.py - Purpose: Generates full Hindi audio and calculates exact sync timings.

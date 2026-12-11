@@ -1,4 +1,1 @@
-File Name: step4_video.py
-Purpose: Downloads background videos from Pexels.
-Work: Checks the selected mode (Story=2, Short=4, Long=8). Uses random Islamic search queries. Downloads 1080x1920 vertical videos.
-Output: A list of file paths to the downloaded MP4s.
+File: step4_video.py - Purpose: Downloads 2 (story), 4 (short), or 8 (long) background videos.
