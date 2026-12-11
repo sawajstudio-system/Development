@@ -1,5 +1,0 @@
-File Name: palette6.py
-Folder: outro_3_to_5sec21
-Purpose: Single-task worker module for Sawaj Studio automatic Hadith video bot.
-Functions/Exports: apply_fx
-Note: Preserves all existing repository files without deletion.

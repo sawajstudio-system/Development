@@ -1,5 +1,0 @@
-File Name: qf_fetching5.py
-Folder: islamic_data18
-Purpose: Single-task worker module for Sawaj Studio automatic Hadith video bot.
-Functions/Exports: fetch_quran_ayah
-Note: Preserves all existing repository files without deletion.

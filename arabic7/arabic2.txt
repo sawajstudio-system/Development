@@ -1,5 +1,0 @@
-File Name: arabic2.py
-Folder: arabic7
-Purpose: Single-task worker module for Sawaj Studio automatic Hadith video bot.
-Functions/Exports: format_arabic
-Note: Preserves all existing repository files without deletion.

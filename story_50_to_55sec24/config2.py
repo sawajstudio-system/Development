@@ -1,2 +1,0 @@
-MODE = 'story'
-TARGET_SECONDS = 50

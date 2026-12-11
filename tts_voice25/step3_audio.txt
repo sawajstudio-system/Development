@@ -1,5 +1,0 @@
-File Name: step3_audio.py
-Folder: tts_voice25
-Purpose: Single-task worker module for Sawaj Studio automatic Hadith video bot.
-Functions/Exports: _probe_dur, _synth_all_clips, generate_audio
-Note: Preserves all existing repository files without deletion.

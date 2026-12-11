@@ -1,5 +1,0 @@
-File Name: hindi_tts_config5.py
-Folder: hindi16
-Purpose: Single-task worker module for Sawaj Studio automatic Hadith video bot.
-Functions/Exports: get_hindi_voice_settings
-Note: Preserves all existing repository files without deletion.

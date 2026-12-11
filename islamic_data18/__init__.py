@@ -1,1 +1,0 @@
-from islamic_data18.get_hadith_fetching3 import fetch_daily_islamic_content

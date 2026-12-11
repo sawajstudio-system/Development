@@ -1,5 +1,0 @@
-File Name: coverr_fetching3.py
-Folder: stock_media23
-Purpose: Single-task worker module for Sawaj Studio automatic Hadith video bot.
-Functions/Exports: fetch_coverr
-Note: Preserves all existing repository files without deletion.

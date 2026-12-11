@@ -1,5 +1,0 @@
-File Name: error_classifier2.py
-Folder: error_monitor14
-Purpose: Single-task worker module for Sawaj Studio automatic Hadith video bot.
-Functions/Exports: check
-Note: Preserves all existing repository files without deletion.

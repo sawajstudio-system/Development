@@ -1,5 +1,0 @@
-File Name: hindi_colors3.py
-Folder: hindi16
-Purpose: Single-task worker module for Sawaj Studio automatic Hadith video bot.
-Functions/Exports: get_hindi_color
-Note: Preserves all existing repository files without deletion.

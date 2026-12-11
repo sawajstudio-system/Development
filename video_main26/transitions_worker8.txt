@@ -1,5 +1,0 @@
-File Name: transitions_worker8.py
-Folder: video_main26
-Purpose: Single-task worker module for Sawaj Studio automatic Hadith video bot.
-Functions/Exports: get_fade_filter
-Note: Preserves all existing repository files without deletion.

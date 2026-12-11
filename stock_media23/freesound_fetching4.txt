@@ -1,5 +1,0 @@
-File Name: freesound_fetching4.py
-Folder: stock_media23
-Purpose: Single-task worker module for Sawaj Studio automatic Hadith video bot.
-Functions/Exports: fetch_freesound
-Note: Preserves all existing repository files without deletion.

@@ -1,5 +1,0 @@
-File Name: elevenlabs_fetching3.py
-Folder: tts_voice25
-Purpose: Single-task worker module for Sawaj Studio automatic Hadith video bot.
-Functions/Exports: generate_elevenlabs_tts
-Note: Preserves all existing repository files without deletion.

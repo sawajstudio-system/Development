@@ -1,5 +1,0 @@
-File Name: step2_script.py
-Folder: ai_text6
-Purpose: Single-task worker module for Sawaj Studio automatic Hadith video bot.
-Functions/Exports: _clean_two_words, _build_local_segments, get_script
-Note: Preserves all existing repository files without deletion.

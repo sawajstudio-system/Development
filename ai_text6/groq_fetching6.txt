@@ -1,5 +1,0 @@
-File Name: groq_fetching6.py
-Folder: ai_text6
-Purpose: Single-task worker module for Sawaj Studio automatic Hadith video bot.
-Functions/Exports: call_groq
-Note: Preserves all existing repository files without deletion.

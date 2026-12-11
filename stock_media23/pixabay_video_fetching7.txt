@@ -1,5 +1,0 @@
-File Name: pixabay_video_fetching7.py
-Folder: stock_media23
-Purpose: Single-task worker module for Sawaj Studio automatic Hadith video bot.
-Functions/Exports: _download_file, fetch_pixabay_video
-Note: Preserves all existing repository files without deletion.

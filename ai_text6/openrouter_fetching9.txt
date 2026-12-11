@@ -1,5 +1,0 @@
-File Name: openrouter_fetching9.py
-Folder: ai_text6
-Purpose: Single-task worker module for Sawaj Studio automatic Hadith video bot.
-Functions/Exports: call_openrouter
-Note: Preserves all existing repository files without deletion.

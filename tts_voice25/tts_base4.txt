@@ -1,5 +1,0 @@
-File Name: tts_base4.py
-Folder: tts_voice25
-Purpose: Single-task worker module for Sawaj Studio automatic Hadith video bot.
-Functions/Exports: synthesize_hindi_voice
-Note: Preserves all existing repository files without deletion.

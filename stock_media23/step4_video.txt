@@ -1,5 +1,0 @@
-File Name: step4_video.py
-Folder: stock_media23
-Purpose: Single-task worker module for Sawaj Studio automatic Hadith video bot.
-Functions/Exports: get_videos
-Note: Preserves all existing repository files without deletion.

@@ -1,5 +1,0 @@
-File Name: outro_maker_worker5.py
-Folder: outro_3_to_5sec21
-Purpose: Single-task worker module for Sawaj Studio automatic Hadith video bot.
-Functions/Exports: build_dynamic_outro_card
-Note: Preserves all existing repository files without deletion.

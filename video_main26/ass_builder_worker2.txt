@@ -1,5 +1,0 @@
-File Name: ass_builder_worker2.py
-Folder: video_main26
-Purpose: Single-task worker module for Sawaj Studio automatic Hadith video bot.
-Functions/Exports: pick_dynamic_fonts
-Note: Preserves all existing repository files without deletion.

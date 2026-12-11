@@ -1,5 +1,0 @@
-File Name: cta_maker_worker4.py
-Folder: cta_3_to_5sec10
-Purpose: Single-task worker module for Sawaj Studio automatic Hadith video bot.
-Functions/Exports: build_dynamic_cta_card
-Note: Preserves all existing repository files without deletion.

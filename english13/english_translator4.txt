@@ -1,5 +1,0 @@
-File Name: english_translator4.py
-Folder: english13
-Purpose: Single-task worker module for Sawaj Studio automatic Hadith video bot.
-Functions/Exports: to_english
-Note: Preserves all existing repository files without deletion.

@@ -1,5 +1,0 @@
-File Name: step5_subtitle.py
-Folder: engine12
-Purpose: Single-task worker module for Sawaj Studio automatic Hadith video bot.
-Functions/Exports: _fmt_ass, _two_words, create_ass
-Note: Preserves all existing repository files without deletion.

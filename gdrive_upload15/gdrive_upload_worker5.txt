@@ -1,5 +1,0 @@
-File Name: gdrive_upload_worker5.py
-Folder: gdrive_upload15
-Purpose: Single-task worker module for Sawaj Studio automatic Hadith video bot.
-Functions/Exports: upload_to_gdrive
-Note: Preserves all existing repository files without deletion.

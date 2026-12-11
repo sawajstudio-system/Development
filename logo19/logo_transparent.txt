@@ -1,4 +1,0 @@
-File Name: logo_transparent.png
-Purpose: Transparent watermark logo with green background removed.
-Work: Generated from logo19/logo.png by keying out green pixels into alpha=0.
-Output: PNG image with transparent background for intro and video watermark.

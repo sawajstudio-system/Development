@@ -1,5 +1,0 @@
-File Name: visual_fx_worker9.py
-Folder: cta_3_to_5sec10
-Purpose: Single-task worker module for Sawaj Studio automatic Hadith video bot.
-Functions/Exports: apply_fx
-Note: Preserves all existing repository files without deletion.

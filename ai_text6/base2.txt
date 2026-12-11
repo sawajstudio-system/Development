@@ -1,5 +1,0 @@
-File Name: base2.py
-Folder: ai_text6
-Purpose: Single-task worker module for Sawaj Studio automatic Hadith video bot.
-Functions/Exports: _extract_json, generate_script_bundle
-Note: Preserves all existing repository files without deletion.

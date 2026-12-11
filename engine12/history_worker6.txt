@@ -1,5 +1,0 @@
-File Name: history_worker6.py
-Folder: engine12
-Purpose: Single-task worker module for Sawaj Studio automatic Hadith video bot.
-Functions/Exports: load_used_ids, save_used_id
-Note: Preserves all existing repository files without deletion.

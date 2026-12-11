@@ -1,5 +1,0 @@
-File Name: caption_worker3.py
-Folder: video_main26
-Purpose: Single-task worker module for Sawaj Studio automatic Hadith video bot.
-Functions/Exports: normalize_two_words
-Note: Preserves all existing repository files without deletion.

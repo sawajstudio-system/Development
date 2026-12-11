@@ -1,5 +1,0 @@
-File Name: cloudinary_fetching2.py
-Folder: stock_media23
-Purpose: Single-task worker module for Sawaj Studio automatic Hadith video bot.
-Functions/Exports: upload_cloudinary
-Note: Preserves all existing repository files without deletion.

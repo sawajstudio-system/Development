@@ -1,5 +1,0 @@
-File Name: config2.py
-Folder: story_50_to_55sec24
-Purpose: Single-task worker module for Sawaj Studio automatic Hadith video bot.
-Functions/Exports: package initialization / module constants
-Note: Preserves all existing repository files without deletion.

@@ -1,5 +1,0 @@
-File Name: arabic_translator4.py
-Folder: arabic7
-Purpose: Single-task worker module for Sawaj Studio automatic Hadith video bot.
-Functions/Exports: to_arabic
-Note: Preserves all existing repository files without deletion.

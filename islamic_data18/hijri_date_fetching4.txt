@@ -1,5 +1,0 @@
-File Name: hijri_date_fetching4.py
-Folder: islamic_data18
-Purpose: Single-task worker module for Sawaj Studio automatic Hadith video bot.
-Functions/Exports: get_hijri_date
-Note: Preserves all existing repository files without deletion.

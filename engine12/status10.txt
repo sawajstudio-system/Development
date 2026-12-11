@@ -1,5 +1,0 @@
-File Name: status10.py
-Folder: engine12
-Purpose: Single-task worker module for Sawaj Studio automatic Hadith video bot.
-Functions/Exports: status
-Note: Preserves all existing repository files without deletion.

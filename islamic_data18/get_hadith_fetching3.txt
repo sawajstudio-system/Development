@@ -1,5 +1,0 @@
-File Name: get_hadith_fetching3.py
-Folder: islamic_data18
-Purpose: Single-task worker module for Sawaj Studio automatic Hadith video bot.
-Functions/Exports: fetch_daily_islamic_content
-Note: Preserves all existing repository files without deletion.

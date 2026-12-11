@@ -1,5 +1,0 @@
-File Name: config2.py
-Folder: long_3_to_10min20
-Purpose: Single-task worker module for Sawaj Studio automatic Hadith video bot.
-Functions/Exports: package initialization / module constants
-Note: Preserves all existing repository files without deletion.

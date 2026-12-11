@@ -1,5 +1,0 @@
-File Name: social_caption_worker11.py
-Folder: ai_text6
-Purpose: Single-task worker module for Sawaj Studio automatic Hadith video bot.
-Functions/Exports: generate_social_caption
-Note: Preserves all existing repository files without deletion.

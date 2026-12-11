@@ -1,5 +1,0 @@
-File Name: ffmpeg_render_worker5.py
-Folder: engine12
-Purpose: Single-task worker module for Sawaj Studio automatic Hadith video bot.
-Functions/Exports: ensure_ffmpeg, probe_duration, build_solid_clip, concat_videos_safe
-Note: Preserves all existing repository files without deletion.

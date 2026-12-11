@@ -1,5 +1,0 @@
-File Name: pollinations_fetching8.py
-Folder: stock_media23
-Purpose: Single-task worker module for Sawaj Studio automatic Hadith video bot.
-Functions/Exports: fetch_pollinations_image
-Note: Preserves all existing repository files without deletion.

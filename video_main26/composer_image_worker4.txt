@@ -1,5 +1,0 @@
-File Name: composer_image_worker4.py
-Folder: video_main26
-Purpose: Single-task worker module for Sawaj Studio automatic Hadith video bot.
-Functions/Exports: render_three_lang_overlay
-Note: Preserves all existing repository files without deletion.

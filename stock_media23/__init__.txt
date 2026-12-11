@@ -1,5 +1,0 @@
-File Name: __init__.py
-Folder: stock_media23
-Purpose: Single-task worker module for Sawaj Studio automatic Hadith video bot.
-Functions/Exports: package initialization / module constants
-Note: Preserves all existing repository files without deletion.

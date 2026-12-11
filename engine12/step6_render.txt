@@ -1,5 +1,0 @@
-File Name: step6_render.py
-Folder: engine12
-Purpose: Single-task worker module for Sawaj Studio automatic Hadith video bot.
-Functions/Exports: _build_dynamic_outro, _build_dynamic_cta, _build_dynamic_intro, render_video
-Note: Preserves all existing repository files without deletion.
