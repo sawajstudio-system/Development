@@ -1,4 +1,4 @@
-name: "🛠️ Project Update (Part 3 - Sub-Workers, Sync & Polish)"
+name: "🛠️ Project Update (Exact Audio-Text Sync + Screenshot Pill UI + Rich Outro/CTA)"
 
 on:
   workflow_dispatch:
@@ -7,7 +7,7 @@ permissions:
   contents: write
 
 jobs:
-  update_part3:
+  update_exact_sync_ui:
     runs-on: ubuntu-latest
     steps:
       - name: "📥 Checkout Repository"
@@ -18,229 +18,216 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: "🧩 Update Language, TTS, Visual & Monitor Sub-Workers"
+      - name: "📝 Update Script, Exact Sync Audio, Screenshot Pill UI & Rich Outro/CTA"
         run: |
-          # 1. Language Formatters & Colors (1 file = 1 task)
-          cat << 'EOF' > arabic7/arabic2.py
+          # 1. AI Script: Complete Hindi Narration broken into exact 2-word synced segments (No cutting)
+          cat << 'EOF' > ai_text6/step2_script.py
+          import json
+          import os
           import re
+          import time
+          import requests
           from config9.paths3 import track_used
 
-          def format_arabic(text: str) -> str:
-              track_used("arabic7/arabic2.py")
-              clean = re.sub(r"\s+", " ", (text or "")).strip()
-              words = clean.split()
-              return " ".join(words[:2])
+          def _clean_two_words(text: str, fallback: str) -> str:
+              words = [w.strip() for w in re.sub(r"\s+", " ", (text or "")).strip().split() if w.strip()]
+              if len(words) >= 2:
+                  return f"{words[0]} {words[1]}"
+              if len(words) == 1:
+                  fb = [w for w in fallback.split() if w]
+                  return f"{words[0]} {fb[-1] if fb else ''}".strip()
+              return fallback
+
+          def _build_local_segments(en_src: str, ar_src: str, ref: str) -> list:
+              # Fallback if all AI keys fail: splits complete English/Arabic into sequential 2-word chunks
+              ar_words = [w for w in ar_src.split() if w] or ["إِنَّمَا", "الأَعْمَالُ", "بِالنِّيَّاتِ", "وَإِنَّمَا", "لِكُلِّ", "امْرِئٍ", "مَا", "نَوَى"]
+              en_words = [w for w in en_src.split() if w] or ["Actions", "are", "judged", "by", "intentions", "for", "every", "person"]
+              hi_bank = [
+                  "इस हदीस", "का पैग़ाम", "हमें सिखाता", "है कि",
+                  "हर अमल", "का दारोमदार", "इंसान की", "सच्ची नीयत",
+                  "पर होता", "है इसलिए", "अल्लाह के", "रास्ते में",
+                  "नेक नीयत", "के साथ", "अमल करना", "चाहिए ताकि",
+                  "दुनिया और", "आख़िरत में", "कामयाबी हासिल", "हो सके",
+              ]
+              total_chunks = max(6, (len(en_words) + 1) // 2)
+              segs = []
+              for i in range(total_chunks):
+                  a1 = ar_words[(i * 2) % len(ar_words)]
+                  a2 = ar_words[(i * 2 + 1) % len(ar_words)]
+                  e1 = en_words[(i * 2) % len(en_words)]
+                  e2 = en_words[(i * 2 + 1) % len(en_words)]
+                  h_pair = hi_bank[i % len(hi_bank)]
+                  segs.append({"ar": f"{a1} {a2}", "hi": h_pair, "en": f"{e1} {e2}"})
+              return segs
+
+          def get_script(content: dict, mode: str = "story") -> dict:
+              track_used("ai_text6/step2_script.py")
+              ar_src = (content.get("arabic") or "").strip()
+              en_src = (content.get("english") or "").strip()
+              ref = (content.get("reference") or "Authentic Hadith").strip()
+
+              prompt = (
+                  f"Reference: {ref}\n"
+                  f"Complete Arabic Text: {ar_src}\n"
+                  f"Complete English Text: {en_src}\n\n"
+                  "Task: Convert the ENTIRE text above into sequential 2-word subtitle segments WITHOUT skipping or cutting ANY part of the Hadith/Ayah.\n"
+                  "Rules:\n"
+                  "1. Every segment MUST have EXACTLY 2 words in 'ar' (Arabic), EXACTLY 2 words in 'hi' (natural spoken Hindi in Devanagari), and EXACTLY 2 words in 'en' (English).\n"
+                  "2. When all 'hi' segments are read in order from first to last, they must form a complete, meaningful Hindi explanation of the entire Hadith/Ayah.\n"
+                  "3. Longer Hadith/Ayah MUST produce more segments so nothing is cut.\n"
+                  "Return ONLY valid JSON:\n"
+                  "{\"segments\": [{\"ar\": \"w1 w2\", \"hi\": \"h1 h2\", \"en\": \"e1 e2\"}]}"
+              )
+
+              providers = [
+                  ("gemini", os.getenv("GEMINI_API_KEY", "").strip()),
+                  ("groq", os.getenv("GROQ_API_KEY", "").strip()),
+                  ("openrouter", os.getenv("OPENROUTER_API_KEY", "").strip()),
+              ]
+
+              for prov, key in providers:
+                  if not key:
+                      continue
+                  try:
+                      if prov == "gemini":
+                          url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={key}"
+                          res = requests.post(url, json={"contents": [{"parts": [{"text": prompt}]}]}, timeout=35)
+                      elif prov == "groq":
+                          res = requests.post(
+                              "https://api.groq.com/openai/v1/chat/completions",
+                              headers={"Authorization": f"Bearer {key}"},
+                              json={"model": "llama-3.3-70b-versatile", "messages": [{"role": "user", "content": prompt}]},
+                              timeout=35,
+                          )
+                      else:
+                          res = requests.post(
+                              "https://openrouter.ai/api/v1/chat/completions",
+                              headers={"Authorization": f"Bearer {key}"},
+                              json={"model": "google/gemini-2.0-flash-001", "messages": [{"role": "user", "content": prompt}]},
+                              timeout=35,
+                          )
+                      if res.status_code == 200:
+                          m = re.search(r"\{[\s\S]*\}", res.text)
+                          if m:
+                              parsed = json.loads(m.group(0))
+                              raw_segs = parsed.get("segments") or []
+                              if len(raw_segs) >= 3:
+                                  clean_segs = []
+                                  for s in raw_segs:
+                                      ar_2 = _clean_two_words(s.get("ar", ""), "كلام الله")
+                                      hi_2 = _clean_two_words(s.get("hi", ""), "सच्ची बात")
+                                      en_2 = _clean_two_words(s.get("en", ""), "True guidance")
+                                      clean_segs.append({"ar": ar_2, "hi": hi_2, "en": en_2})
+                                  full_hi = " ".join(x["hi"] for x in clean_segs)
+                                  return {"hindi_narration": full_hi, "segments": clean_segs}
+                  except Exception:
+                      time.sleep(1)
+
+              segs = _build_local_segments(en_src, ar_src, ref)
+              full_hi = " ".join(x["hi"] for x in segs)
+              return {"hindi_narration": full_hi, "segments": segs}
           EOF
 
-          cat << 'EOF' > hindi16/hindi2.py
-          import re
-          from config9.paths3 import track_used
-
-          def format_hindi(text: str) -> str:
-              track_used("hindi16/hindi2.py")
-              clean = re.sub(r"\s+", " ", (text or "")).strip()
-              words = clean.split()
-              return " ".join(words[:2])
-          EOF
-
-          cat << 'EOF' > english13/english2.py
-          import re
-          from config9.paths3 import track_used
-
-          def format_english(text: str) -> str:
-              track_used("english13/english2.py")
-              clean = re.sub(r"\s+", " ", (text or "")).strip()
-              words = clean.split()
-              return " ".join(words[:2])
-          EOF
-
-          # 2. Refined 100% Hindi TTS + Weighted Timing Calculator
+          # 2. Exact Per-Segment Hindi Audio Generator (Jo AI bolega theek usi waqt wahi dikhega)
           cat << 'EOF' > tts_voice25/step3_audio.py
           import asyncio
-          import re
           import subprocess
           import edge_tts
           from config9.paths3 import TEMP_DIR, track_used
-          from hindi16.hindi_tts_config5 import get_hindi_voice_settings
 
-          def _segment_weight(seg: dict) -> float:
-              hi = (seg or {}).get("hi", "")
-              words = [w for w in hi.split() if w]
-              pause_bonus = 0.25 if re.search(r"[।.?!,]", hi) else 0.0
-              return max(1.0, float(len(words)) + pause_bonus)
+          def _probe_dur(path_str: str) -> float:
+              out = subprocess.check_output(
+                  [
+                      "ffprobe", "-v", "error",
+                      "-show_entries", "format=duration",
+                      "-of", "default=noprint_wrappers=1:nokey=1",
+                      path_str,
+                  ],
+                  text=True,
+              ).strip()
+              return max(0.35, float(out))
+
+          async def _synth_all_clips(segments: list, voice: str) -> list:
+              clip_files = []
+              for idx, seg in enumerate(segments):
+                  hi_phrase = (seg.get("hi") or "सच्ची बात").strip()
+                  clip_path = TEMP_DIR / f"seg_voice_{idx:04d}.mp3"
+                  try:
+                      comm = edge_tts.Communicate(text=hi_phrase, voice=voice, rate="+0%")
+                      await comm.save(str(clip_path))
+                  except Exception:
+                      subprocess.run(
+                          ["ffmpeg", "-y", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo", "-t", "1.1", "-q:a", "6", "-acodec", "libmp3lame", str(clip_path)],
+                          check=True,
+                      )
+                  clip_files.append(str(clip_path))
+              return clip_files
 
           def generate_audio(segments: list, full_narration: str) -> tuple:
               track_used("tts_voice25/step3_audio.py")
-              out_path = TEMP_DIR / "voiceover.mp3"
-              cfg = get_hindi_voice_settings()
-              voice_name = "hi-IN-MadhurNeural"
-              rate = cfg.get("rate", "+0%")
-              pitch = cfg.get("pitch", "+0Hz")
+              segs = segments or [{"ar": "كلام الله", "hi": "सच्ची बात", "en": "True words"}]
+              hindi_voice = "hi-IN-MadhurNeural"
 
-              try:
-                  async def _synth():
-                      comm = edge_tts.Communicate(text=full_narration, voice=voice_name, rate=rate, pitch=pitch)
-                      await comm.save(str(out_path))
-
-                  asyncio.run(_synth())
-                  total_dur = float(
-                      subprocess.check_output(
-                          [
-                              "ffprobe", "-v", "error",
-                              "-show_entries", "format=duration",
-                              "-of", "default=noprint_wrappers=1:nokey=1",
-                              str(out_path),
-                          ],
-                          text=True,
-                      ).strip()
-                  )
-                  total_dur = max(total_dur, 6.0)
-              except Exception:
-                  total_dur = max(12.0, float(len((full_narration or "").split()) * 0.45))
-                  subprocess.run(
-                      ["ffmpeg", "-y", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo", "-t", str(total_dur), "-q:a", "6", "-acodec", "libmp3lame", str(out_path)],
-                      check=True,
-                  )
-
-              segs = segments or [{"hi": "सच्ची बात"}]
-              weights = [_segment_weight(s) for s in segs]
-              total_w = sum(weights) or float(len(segs))
+              clip_paths = asyncio.run(_synth_all_clips(segs, hindi_voice))
 
               timings = []
-              cursor = 3.0
-              for w in weights:
-                  dur_i = total_dur * (w / total_w)
-                  timings.append({"start": cursor, "end": cursor + dur_i})
-                  cursor += dur_i
+              cursor = 3.0  # 3.0s Intro offset
+              concat_list = TEMP_DIR / "voice_concat.txt"
+              with open(concat_list, "w", encoding="utf-8") as cf:
+                  for cp in clip_paths:
+                      dur = _probe_dur(cp)
+                      timings.append({"start": cursor, "end": cursor + dur})
+                      cursor += dur
+                      safe_cp = cp.replace("\\", "/").replace("'", "'\\''")
+                      cf.write(f"file '{safe_cp}'\n")
 
-              return str(out_path), cursor, timings
+              out_voice = TEMP_DIR / "voiceover.mp3"
+              subprocess.run(
+                  [
+                      "ffmpeg", "-y", "-f", "concat", "-safe", "0",
+                      "-i", str(concat_list),
+                      "-ar", "44100", "-ac", "2", "-c:a", "libmp3lame", "-b:a", "192k",
+                      str(out_voice),
+                  ],
+                  check=True,
+              )
+              return str(out_voice), cursor, timings
           EOF
 
-          # 3. Video Main26 Sub-Workers (1 file = 1 task)
-          cat << 'EOF' > video_main26/transitions_worker8.py
-          from config9.paths3 import track_used
-
-          def get_fade_filter(duration: float = 3.0, fade_in: float = 0.5, fade_out: float = 0.5) -> str:
-              track_used("video_main26/transitions_worker8.py")
-              d = max(1.0, float(duration))
-              out_start = max(0.1, d - float(fade_out))
-              return f"fade=t=in:st=0:d={fade_in},fade=t=out:st={out_start}:d={fade_out}"
-          EOF
-
-          cat << 'EOF' > video_main26/visual_fx_worker9.py
-          import random
-          from config9.paths3 import track_used
-
-          def get_cinematic_eq() -> str:
-              track_used("video_main26/visual_fx_worker9.py")
-              presets = [
-                  "eq=brightness=0.04:contrast=1.15:saturation=1.20",
-                  "eq=brightness=0.02:contrast=1.20:saturation=1.15",
-                  "eq=brightness=0.05:contrast=1.12:saturation=1.25",
-              ]
-              return random.choice(presets)
-          EOF
-
-          cat << 'EOF' > video_main26/caption_worker3.py
-          from config9.paths3 import track_used
-
-          def normalize_two_words(text: str, default_text: str = "") -> str:
-              track_used("video_main26/caption_worker3.py")
-              words = [w.strip() for w in (text or "").replace("\\N", " ").split() if w.strip()]
-              if not words:
-                  return default_text
-              return " ".join(words[:2])
-          EOF
-
-          cat << 'EOF' > video_main26/ass_builder_worker2.py
-          import random
-          from config9.paths3 import track_used
-
-          def pick_dynamic_fonts() -> tuple:
-              track_used("video_main26/ass_builder_worker2.py")
-              ar_font = random.choice(["Noto Naskh Arabic", "Cairo"])
-              hi_font = random.choice(["Mukta", "Noto Sans Devanagari"])
-              en_font = random.choice(["Oswald", "Montserrat"])
-              return ar_font, hi_font, en_font
-          EOF
-
-          cat << 'EOF' > video_main26/composer_image_worker4.py
-          import os
-          from PIL import Image, ImageDraw, ImageFont
-          from config9.paths3 import TEMP_DIR, track_used
-          from arabic7.arabic_colors3 import ARABIC_COLOR
-          from hindi16.hindi_colors3 import HINDI_COLOR
-          from english13.english_colors3 import ENGLISH_COLOR
-
-          def render_three_lang_overlay(prefix: str, idx: int, seg: dict) -> str:
-              track_used("video_main26/composer_image_worker4.py")
-              canvas = Image.new("RGBA", (1080, 1920), (0, 0, 0, 0))
-              draw = ImageDraw.Draw(canvas)
-
-              f_ar = ImageFont.truetype("fonts/NotoNaskhArabic-Bold.ttf", 64) if os.path.exists("fonts/NotoNaskhArabic-Bold.ttf") else ImageFont.load_default()
-              f_hi = ImageFont.truetype("fonts/NotoSansDevanagari-Bold.ttf", 56) if os.path.exists("fonts/NotoSansDevanagari-Bold.ttf") else ImageFont.load_default()
-              f_en = ImageFont.truetype("fonts/Montserrat-Bold.ttf", 48) if os.path.exists("fonts/Montserrat-Bold.ttf") else ImageFont.load_default()
-
-              ar_w = " ".join((seg.get("ar") or "").split()[:2])
-              hi_w = " ".join((seg.get("hi") or "").split()[:2])
-              en_w = " ".join((seg.get("en") or "").split()[:2])
-
-              if ar_w:
-                  draw.text((540, 860), ar_w, fill=ARABIC_COLOR, font=f_ar, anchor="mm")
-              if hi_w:
-                  draw.text((540, 975), hi_w, fill=HINDI_COLOR, font=f_hi, anchor="mm")
-              if en_w:
-                  draw.text((540, 1085), en_w, fill=ENGLISH_COLOR, font=f_en, anchor="mm")
-
-              out_path = TEMP_DIR / f"{prefix}_overlay_{idx}.png"
-              canvas.save(out_path)
-              return str(out_path)
-          EOF
-
-          # 4. Subtitle Builder Using Dynamic Font Picker + Typing/Zoom + Zero Boxes
+          # 3. Screenshot-Style Left Glass Pill + Colored Dots + Dynamic Font/Color + 1-by-1 Typing Reveal
           cat << 'EOF' > engine12/step5_subtitle.py
           import random
           from config9.paths3 import TEMP_DIR, track_used
-          from video_main26.ass_builder_worker2 import pick_dynamic_fonts
-          from video_main26.caption_worker3 import normalize_two_words
 
-          def _fmt_ass_time(sec: float) -> str:
+          def _fmt_ass(sec: float) -> str:
               s = max(0.0, float(sec))
-              hrs = int(s // 3600)
-              mins = int((s % 3600) // 60)
-              rem = s % 60
-              return f"{hrs}:{mins:02d}:{rem:05.2f}"
+              h = int(s // 3600)
+              m = int((s % 3600) // 60)
+              r = s % 60
+              return f"{h}:{m:02d}:{r:05.2f}"
 
-          def _typing_events(phrase: str, start_s: float, end_s: float, prefix_tag: str) -> list:
-              words = [w for w in (phrase or "").split() if w][:2]
-              if not words:
-                  return []
-              dur = max(0.25, end_s - start_s)
-              step = dur / len(words)
-              lines = []
-              built = ""
-              for i, w in enumerate(words):
-                  built = f"{built} {w}".strip()
-                  t0 = start_s + i * step
-                  t1 = end_s if i == len(words) - 1 else start_s + (i + 1) * step
-                  anim = "{\\fad(60,70)\\fscx82\\fscy82\\t(0,150,\\fscx106\\fscy106)\\t(150,260,\\fscx100\\fscy100)}"
-                  lines.append(f"Dialogue: 0,{_fmt_ass_time(t0)},{_fmt_ass_time(t1)},Default,,0,0,0,,{anim}{prefix_tag}{built}")
-              return lines
+          def _two_words(text: str) -> list:
+              return [w.strip() for w in (text or "").replace("\\N", " ").split() if w.strip()][:2]
 
           def create_ass(segments: list, timings: list) -> str:
               track_used("engine12/step5_subtitle.py")
               ass_path = TEMP_DIR / "dynamic_text.ass"
-              a_font, h_font, e_font = pick_dynamic_fonts()
 
-              palettes = [
-                  ("00F5FF", "00FF9D", "4DEEEA"),
-                  ("00D7FF", "7CF4FF", "FFFFFF"),
-                  ("38BDF8", "FDE047", "A7F3D0"),
-                  ("67E8F9", "FCA5A5", "FDE68A"),
+              # Dynamic font selection per video
+              ar_font = random.choice(["Noto Naskh Arabic", "Cairo"])
+              hi_font = random.choice(["Mukta", "Noto Sans Devanagari"])
+              en_font = random.choice(["Oswald", "Montserrat"])
+
+              # Dynamic BGR color sets (Arabic, Hindi, English) + matching dot colors
+              color_themes = [
+                  ("7CFFA0", "9314FF", "00C8FF"),
+                  ("00F5D4", "FF4D94", "FFD166"),
+                  ("64DFDF", "FF5D8F", "F9C74F"),
+                  ("80FFDB", "FF70A6", "FFE66D"),
               ]
-              random.shuffle(palettes)
+              random.shuffle(color_themes)
 
-              # BorderStyle=1 and BackColour=&H00000000 keep text clean with no boxes
+              # Clean typography (BorderStyle=1, zero hard text boxes) + Vector Glass Pill layer below
               header = (
                   "[Script Info]\n"
                   "ScriptType: v4.00+\n"
@@ -248,7 +235,8 @@ jobs:
                   "PlayResY: 1920\n\n"
                   "[V4+ Styles]\n"
                   "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
-                  f"Style: Default,{h_font},68,&H00FFFFFF,&H000000FF,&H00050505,&H00000000,-1,0,0,0,100,100,1,0,1,4,2,2,60,60,260,1\n\n"
+                  f"Style: Default,{hi_font},54,&H00FFFFFF,&H000000FF,&H000A0A0A,&H00000000,-1,0,0,0,100,100,0,0,1,2,1,4,70,70,100,1\n"
+                  "Style: GlassCard,Arial,20,&H4812141C,&H00000000,&H25FFFFFF,&H00000000,0,0,0,0,100,100,0,0,1,1,0,7,0,0,0,1\n\n"
                   "[Events]\n"
                   "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
               )
@@ -260,27 +248,254 @@ jobs:
                           break
                       t0 = timings[idx]["start"]
                       t1 = timings[idx]["end"]
-                      c_ar, c_hi, c_en = palettes[idx % len(palettes)]
+                      dur = max(0.30, t1 - t0)
+                      t_mid = t0 + (dur * 0.48)
 
-                      ar_txt = normalize_two_words(seg.get("ar", ""), "")
-                      hi_txt = normalize_two_words(seg.get("hi", ""), "")
-                      en_txt = normalize_two_words(seg.get("en", ""), "")
+                      c_ar, c_hi, c_en = color_themes[idx % len(color_themes)]
+                      ar_w = _two_words(seg.get("ar", ""))
+                      hi_w = _two_words(seg.get("hi", ""))
+                      en_w = _two_words(seg.get("en", ""))
 
-                      ar_tag = f"{{\\an5\\pos(540,860)\\fn{a_font}\\fs74\\c&H{c_ar}&}}"
-                      hi_tag = f"{{\\an5\\pos(540,975)\\fn{h_font}\\fs66\\c&H{c_hi}&}}"
-                      en_tag = f"{{\\an5\\pos(540,1085)\\fn{e_font}\\fs56\\c&H{c_en}&}}"
+                      s0 = _fmt_ass(t0)
+                      sm = _fmt_ass(t_mid)
+                      s1 = _fmt_ass(t1)
 
-                      for ev in _typing_events(ar_txt, t0, t1, ar_tag):
-                          f.write(ev + "\n")
-                      for ev in _typing_events(hi_txt, t0, t1, hi_tag):
-                          f.write(ev + "\n")
-                      for ev in _typing_events(en_txt, t0, t1, en_tag):
-                          f.write(ev + "\n")
+                      # Layer 0: Subtle left-aligned translucent glass pills like screenshot (disappear when segment ends)
+                      pill_defs = [
+                          (940, 380, c_ar),
+                          (1055, 340, c_hi),
+                          (1170, 420, c_en),
+                      ]
+                      for py, pw, dot_col in pill_defs:
+                          # Rounded rectangle pill
+                          pill_draw = (
+                              f"m 18 0 l {pw-18} 0 b {pw-8} 0 {pw} 8 {pw} 18 "
+                              f"l {pw} 62 b {pw} 72 {pw-8} 80 {pw-18} 80 "
+                              f"l 18 80 b 8 80 0 72 0 62 l 0 18 b 0 8 8 0 18 0"
+                          )
+                          f.write(f"Dialogue: 0,{s0},{s1},GlassCard,,0,0,0,,{{\\pos(68,{py})\\p1}}{pill_draw}{{\\p0}}\n")
+                          # Colored status dot inside left side of pill
+                          dot_draw = "m 12 0 b 19 0 24 5 24 12 b 24 19 19 24 12 24 b 5 24 0 19 0 12 b 0 5 5 0 12 0"
+                          f.write(f"Dialogue: 1,{s0},{s1},GlassCard,,0,0,0,,{{\\pos(92,{py+28})\\c&H{dot_col}&\\1a&H00&\\3a&HFF&\\p1}}{dot_draw}{{\\p0}}\n")
+
+                      # Layer 2: Word-by-word typing reveal (Word 1 -> Word 1 + Word 2) with zoom-in, zero missing words
+                      rows = [
+                          (980, ar_font, 60, c_ar, ar_w),
+                          (1095, hi_font, 52, c_hi, hi_w),
+                          (1210, en_font, 46, c_en, en_w),
+                      ]
+                      for ty, fn_name, f_size, col_hex, words in rows:
+                          if not words:
+                              continue
+                          w1 = words[0]
+                          w_full = " ".join(words)
+                          anim1 = "{\\fscx85\\fscy85\\t(0,120,\\fscx104\\fscy104)\\t(120,220,\\fscx100\\fscy100)}"
+                          if len(words) == 1:
+                              f.write(f"Dialogue: 2,{s0},{s1},Default,,0,0,0,,{anim1}{{\\an4\\pos(132,{ty})\\fn{fn_name}\\fs{f_size}\\c&H{col_hex}&}}{w1}\n")
+                          else:
+                              f.write(f"Dialogue: 2,{s0},{sm},Default,,0,0,0,,{anim1}{{\\an4\\pos(132,{ty})\\fn{fn_name}\\fs{f_size}\\c&H{col_hex}&}}{w1}\n")
+                              anim2 = "{\\fscx92\\fscy92\\t(0,120,\\fscx103\\fscy103)\\t(120,220,\\fscx100\\fscy100)}"
+                              f.write(f"Dialogue: 2,{sm},{s1},Default,,0,0,0,,{anim2}{{\\an4\\pos(132,{ty})\\fn{fn_name}\\fs{f_size}\\c&H{col_hex}&}}{w_full}\n")
 
               return str(ass_path)
           EOF
 
-      - name: "📄 Refresh .txt Docs for All .py Files"
+          # 4. Rich Dynamic Outro & CTA + Zoomed Intro with Logo + 2/4/8 Videos + Watermark + BGM
+          cat << 'EOF' > engine12/step6_render.py
+          import os
+          import random
+          import subprocess
+          import requests
+          from PIL import Image, ImageDraw, ImageFilter, ImageFont
+          from config9.paths3 import TEMP_DIR, track_used
+
+          def _build_cinematic_card(kind: str, logo_path: str) -> str:
+              themes = [
+                  {"bg": (8, 13, 26), "glow": (0, 215, 255), "accent": (255, 215, 70), "text": (255, 255, 255)},
+                  {"bg": (20, 10, 32), "glow": (255, 75, 155), "accent": (90, 240, 220), "text": (255, 248, 252)},
+                  {"bg": (7, 24, 20), "glow": (50, 255, 165), "accent": (255, 220, 90), "text": (245, 255, 250)},
+                  {"bg": (24, 14, 16), "glow": (255, 175, 50), "accent": (110, 225, 255), "text": (255, 255, 255)},
+                  {"bg": (11, 15, 24), "glow": (130, 110, 255), "accent": (0, 245, 212), "text": (255, 255, 255)},
+              ]
+              th = random.choice(themes)
+              font_en = random.choice(["fonts/Montserrat-Bold.ttf", "fonts/Oswald-Bold.ttf", "fonts/Cairo-Bold.ttf"])
+              font_hi = random.choice(["fonts/NotoSansDevanagari-Bold.ttf", "fonts/Mukta-Bold.ttf"])
+
+              img = Image.new("RGBA", (1080, 1920), th["bg"] + (255,))
+              glow = Image.new("RGBA", (1080, 1920), (0, 0, 0, 0))
+              gd = ImageDraw.Draw(glow)
+              gd.ellipse([120, 520, 960, 1360], fill=th["glow"] + (65,))
+              gd.ellipse([260, 720, 820, 1280], fill=th["accent"] + (35,))
+              glow = glow.filter(ImageFilter.GaussianBlur(130))
+              img = Image.alpha_composite(img, glow)
+
+              draw = ImageDraw.Draw(img)
+              try:
+                  f_title = ImageFont.truetype(font_en, 84)
+                  f_sub_hi = ImageFont.truetype(font_hi, 52)
+                  f_sub_en = ImageFont.truetype(font_en, 40)
+              except Exception:
+                  f_title = f_sub_hi = f_sub_en = ImageFont.load_default()
+
+              if kind == "intro":
+                  if logo_path and os.path.exists(logo_path):
+                      try:
+                          lg = Image.open(logo_path).convert("RGBA")
+                          lg.thumbnail((270, 270))
+                          img.alpha_composite(lg, ((1080 - lg.width) // 2, 520))
+                      except Exception:
+                          pass
+                  draw.text((540, 890), "SAWAJ STUDIO", font=f_title, fill=th["text"], anchor="mm")
+                  draw.text((540, 1005), random.choice(["सही हदीस और क़ुरआन", "Daily Islamic Wisdom"]), font=f_sub_hi, fill=th["accent"], anchor="mm")
+
+              elif kind == "outro":
+                  ring_r = random.choice([340, 380, 410])
+                  draw.ellipse([540 - ring_r, 960 - ring_r, 540 + ring_r, 960 + ring_r], outline=th["accent"] + (140,), width=5)
+                  draw.ellipse([540 - ring_r + 22, 960 - ring_r + 22, 540 + ring_r - 22, 960 + ring_r - 22], outline=th["glow"] + (90,), width=2)
+                  if logo_path and os.path.exists(logo_path):
+                      try:
+                          lg = Image.open(logo_path).convert("RGBA")
+                          lg.thumbnail((170, 170))
+                          img.alpha_composite(lg, ((1080 - lg.width) // 2, 650))
+                      except Exception:
+                          pass
+                  outro_hi = random.choice(["जज़ाकल्लाह ख़ैर", "अल्लाह हमें अमल की तौफ़ीक़ दे", "दुआओं में याद रखें"])
+                  outro_en = random.choice(["JazakAllah Khair", "May Allah Bless You", "Peace & Guidance"])
+                  draw.text((540, 910), outro_hi, font=f_sub_hi, fill=th["accent"], anchor="mm")
+                  draw.text((540, 1020), outro_en, font=f_title, fill=th["text"], anchor="mm")
+                  draw.text((540, 1130), "SAWAJ STUDIO", font=f_sub_en, fill=(210, 220, 235), anchor="mm")
+
+              else:
+                  # Rich CTA Card
+                  draw.rounded_rectangle([130, 740, 950, 1180], radius=42, fill=(15, 20, 35, 210), outline=th["accent"] + (220,), width=5)
+                  cta_top = random.choice(["सवाब की नीयत से शेयर करें", "रोज़ाना सही हदीस सुनें", "इस पैग़ाम को आगे पहुँचाएँ"])
+                  cta_btn = random.choice(["SUBSCRIBE & SHARE", "FOLLOW @SAWAJSTUDIO", "LIKE • SHARE • SUBSCRIBE"])
+                  draw.text((540, 845), cta_top, font=f_sub_hi, fill=th["text"], anchor="mm")
+                  draw.rounded_rectangle([200, 930, 880, 1045], radius=28, fill=th["accent"] + (255,))
+                  draw.text((540, 987), cta_btn, font=f_sub_en, fill=(12, 16, 28), anchor="mm")
+                  draw.text((540, 1115), "@SawajStudio", font=f_sub_en, fill=th["glow"], anchor="mm")
+
+              out_p = TEMP_DIR / f"{kind}_{random.randint(1000, 9999)}.png"
+              img.convert("RGB").save(out_p, quality=95)
+              return str(out_p)
+
+          def render_video(stock_vids: list, voice_path: str, ass_file: str, total_dur: float, mode: str) -> str:
+              track_used("engine12/step6_render.py")
+              target_counts = {"story": 2, "short": 4, "long": 8}
+              wanted = target_counts.get((mode or "story").lower(), 2)
+              clips = list(stock_vids or [])
+              if not clips:
+                  fb = TEMP_DIR / "render_fallback.mp4"
+                  subprocess.run(
+                      ["ffmpeg", "-y", "-f", "lavfi", "-i", "color=c=0x0b132b:s=1080x1920:r=30:d=10", "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", str(fb)],
+                      check=True,
+                  )
+                  clips = [str(fb)]
+              while len(clips) < wanted:
+                  clips.append(clips[len(clips) % len(clips)])
+              clips = clips[:wanted]
+
+              logo_path = "logo19/logo_transparent.png" if os.path.exists("logo19/logo_transparent.png") else ("logo19/logo.png" if os.path.exists("logo19/logo.png") else "")
+
+              intro_img = _build_cinematic_card("intro", logo_path)
+              outro_img = _build_cinematic_card("outro", logo_path)
+              cta_img = _build_cinematic_card("cta", logo_path)
+
+              bgm_path = TEMP_DIR / "bgm.mp3"
+              has_bgm = False
+              try:
+                  r = requests.get("https://github.com/rafaelreis-hotmart/Audio-Sample-files/raw/master/sample.mp3", timeout=25)
+                  if r.status_code == 200 and len(r.content) > 1024:
+                      bgm_path.write_bytes(r.content)
+                      has_bgm = True
+              except Exception:
+                  has_bgm = False
+
+              intro_sec = 3.0
+              outro_sec = 3.0
+              cta_sec = 3.0
+              main_sec = max(6.0, float(total_dur) - intro_sec)
+              per_clip = max(2.0, main_sec / len(clips))
+
+              inputs = ["-loop", "1", "-t", str(intro_sec), "-i", intro_img]
+              for c in clips:
+                  inputs.extend(["-stream_loop", "-1", "-i", c])
+              inputs.extend([
+                  "-loop", "1", "-t", str(outro_sec), "-i", outro_img,
+                  "-loop", "1", "-t", str(cta_sec), "-i", cta_img,
+                  "-i", voice_path,
+              ])
+              idx_cursor = 1 + len(clips) + 2
+              voice_idx = idx_cursor
+              idx_cursor += 1
+
+              bgm_idx = None
+              if has_bgm:
+                  inputs.extend(["-stream_loop", "-1", "-i", str(bgm_path)])
+                  bgm_idx = idx_cursor
+                  idx_cursor += 1
+
+              wm_idx = None
+              if logo_path:
+                  inputs.extend(["-i", logo_path])
+                  wm_idx = idx_cursor
+
+              filters = [
+                  "[0:v]scale=1080:1920,zoompan=z='min(zoom+0.0015,1.35)':d=90:s=1080x1920:fps=30,setsar=1,fade=t=in:st=0:d=0.6,fade=t=out:st=2.4:d=0.6[v_intro]"
+              ]
+              concat_chain = "[v_intro]"
+              for i in range(len(clips)):
+                  filters.append(
+                      f"[{1 + i}:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30,setsar=1,trim=duration={per_clip},setpts=PTS-STARTPTS[v_c{i}]"
+                  )
+                  concat_chain += f"[v_c{i}]"
+
+              outro_in = 1 + len(clips)
+              cta_in = 2 + len(clips)
+              filters.append(f"[{outro_in}:v]scale=1080:1920,zoompan=z='min(zoom+0.001,1.2)':d=90:s=1080x1920:fps=30,setsar=1,fade=t=in:st=0:d=0.5,fade=t=out:st=2.5:d=0.5[v_outro]")
+              filters.append(f"[{cta_in}:v]scale=1080:1920,zoompan=z='min(zoom+0.001,1.2)':d=90:s=1080x1920:fps=30,setsar=1,fade=t=in:st=0:d=0.5[v_cta]")
+              concat_chain += "[v_outro][v_cta]"
+
+              total_v_parts = 1 + len(clips) + 2
+              filters.append(f"{concat_chain}concat=n={total_v_parts}:v=1:a=0[v_base]")
+
+              sub_target = "[v_base]"
+              if wm_idx is not None:
+                  filters.append(f"[{wm_idx}:v]scale=170:-1,format=rgba,colorchannelmixer=aa=0.55[v_wm]")
+                  filters.append("[v_base][v_wm]overlay=W-w-36:36[v_wm_done]")
+                  sub_target = "[v_wm_done]"
+
+              safe_ass = str(ass_file).replace("\\", "/").replace(":", "\\:")
+              filters.append(f"{sub_target}subtitles='{safe_ass}':fontsdir=fonts,format=yuv420p[v_final]")
+
+              delay_ms = int(intro_sec * 1000)
+              if has_bgm and bgm_idx is not None:
+                  filters.append(f"[{voice_idx}:a]adelay={delay_ms}|{delay_ms},aresample=44100[a_voice]")
+                  filters.append(f"[{bgm_idx}:a]volume=0.14,aresample=44100[a_bgm]")
+                  filters.append("[a_voice][a_bgm]amix=inputs=2:duration=first[a_final]")
+              else:
+                  filters.append(f"[{voice_idx}:a]adelay={delay_ms}|{delay_ms},aresample=44100[a_final]")
+
+              final_out = TEMP_DIR / f"{mode}_final.mp4"
+              cmd = [
+                  "ffmpeg", "-y",
+                  *inputs,
+                  "-filter_complex", ";".join(filters),
+                  "-map", "[v_final]",
+                  "-map", "[a_final]",
+                  "-c:v", "libx264",
+                  "-preset", "fast",
+                  "-crf", "20",
+                  "-c:a", "aac",
+                  "-b:a", "192k",
+                  "-shortest",
+                  str(final_out),
+              ]
+              subprocess.run(cmd, check=True)
+              return str(final_out)
+          EOF
+
+      - name: "📄 Update Matching .txt Files"
         run: |
           python -c '
           import ast
@@ -299,16 +514,16 @@ jobs:
               txt_file.write_text(
                   f"File Name: {py_file.name}\n"
                   f"Folder: {py_file.parent.as_posix()}\n"
-                  f"Purpose: Modular worker file for Sawaj Studio video automation.\n"
+                  f"Purpose: Single-responsibility worker for Sawaj Studio video automation.\n"
                   f"Functions/Exports: {fn_desc}\n"
-                  f"Policy: Preserves all existing repository files without deletion.\n",
+                  f"Note: Maintained automatically without deleting any repository files.\n",
                   encoding="utf-8",
               )
           '
 
-      - name: "💾 Commit Part 3 Updates"
+      - name: "💾 Commit Updates"
         run: |
           git config user.name "Sawaj Studio Bot"
           git config user.email "bot@users.noreply.github.com"
           git add -A
-          git diff --staged --quiet || (git commit -m "feat(part3): refine hindi sync, dynamic subtitle styles, and sub-workers" && git push)
+          git diff --staged --quiet || (git commit -m "feat: exact per-segment audio sync, screenshot glass-pill UI, dynamic outro/CTA" && git push)
