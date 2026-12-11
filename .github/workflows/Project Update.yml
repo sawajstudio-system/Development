@@ -1,4 +1,4 @@
-name: "🛠️ Project Update (Safe Fix - No Delete)"
+name: "🛠️ Project Update (Part 2 - Modular Workers & All TXT Docs)"
 
 on:
   workflow_dispatch:
@@ -7,7 +7,7 @@ permissions:
   contents: write
 
 jobs:
-  update_project:
+  update_remaining_modules:
     runs-on: ubuntu-latest
     steps:
       - name: "📥 Checkout Repository"
@@ -18,710 +18,184 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: "📦 Cache PIP & Fonts"
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cache/pip
-            ~/.fonts
-          key: ${{ runner.os }}-sawaj-update-v1
-          restore-keys: |
-            ${{ runner.os }}-sawaj-
-
-      - name: "🔤 Download Premium Fonts"
+      - name: "🧩 Build Remaining Modular Workers (1 File = 1 Task)"
         run: |
-          python -m pip install --quiet --upgrade pip
-          python -m pip install --quiet Pillow requests edge-tts
-          mkdir -p fonts ~/.fonts
-          curl -L -s -f -o fonts/Mukta-Bold.ttf "https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/mukta/Mukta-Bold.ttf" || true
-          curl -L -s -f -o fonts/NotoSansDevanagari-Bold.ttf "https://cdn.jsdelivr.net/gh/googlefonts/noto-fonts@main/hinted/ttf/NotoSansDevanagari/NotoSansDevanagari-Bold.ttf" || true
-          curl -L -s -f -o fonts/NotoNaskhArabic-Bold.ttf "https://cdn.jsdelivr.net/gh/googlefonts/noto-fonts@main/hinted/ttf/NotoNaskhArabic/NotoNaskhArabic-Bold.ttf" || true
-          curl -L -s -f -o fonts/Oswald-Bold.ttf "https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/oswald/Oswald%5Bwght%5D.ttf" || true
-          curl -L -s -f -o fonts/Montserrat-Bold.ttf "https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/montserrat/Montserrat%5Bwght%5D.ttf" || true
-          curl -L -s -f -o fonts/Cairo-Bold.ttf "https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/cairo/Cairo%5Bslnt%2Cwght%5D.ttf" || true
-          cp -f fonts/*.ttf ~/.fonts/ 2>/dev/null || true
-          fc-cache -f >/dev/null 2>&1 || true
+          # 1. Mode Runners (Story, Short, Long)
+          cat << 'EOF' > story_50_to_55sec24/runner_worker3.py
+          from engine12.orchestrator import run as run_orchestrator
 
-      - name: "🪄 Make Logo Transparent (Green Screen Removal)"
-        run: |
-          python -c '
-          import os
-          from PIL import Image
-          logo_path = "logo19/logo.png"
-          out_path = "logo19/logo_transparent.png"
-          if os.path.exists(logo_path):
-              img = Image.open(logo_path).convert("RGBA")
-              px = img.getdata()
-              new_px = []
-              for r, g, b, a in px:
-                  if a > 0 and g > 110 and (g - r) > 35 and (g - b) > 35:
-                      new_px.append((r, g, b, 0))
-                  else:
-                      new_px.append((r, g, b, a))
-              img.putdata(new_px)
-              img.save(out_path, "PNG")
-          '
-          cat << 'EOF' > logo19/logo_transparent.txt
-          File Name: logo_transparent.png
-          Purpose: Transparent watermark logo with green background removed.
-          Work: Generated from logo19/logo.png by keying out green pixels into alpha=0.
-          Output: PNG image with transparent background for intro and video watermark.
+          def run() -> None:
+              run_orchestrator(mode="story")
           EOF
 
-      - name: "📝 Write Modular Python & TXT Files"
-        run: |
-          # 1. Authentic Hadith / Quran Fetcher (No cutting, anti-duplicate)
-          cat << 'EOF' > islamic_data18/get_hadith_fetching3.py
-          import random
-          import requests
+          cat << 'EOF' > short_1_to_2min22/runner_worker3.py
+          from engine12.orchestrator import run as run_orchestrator
+
+          def run() -> None:
+              run_orchestrator(mode="short")
+          EOF
+
+          cat << 'EOF' > long_3_to_10min20/runner_worker3.py
+          from engine12.orchestrator import run as run_orchestrator
+
+          def run() -> None:
+              run_orchestrator(mode="long")
+          EOF
+
+          # 2. GDrive Modular Workers (Auth, Folder, Retry, Mode Uploads)
+          cat << 'EOF' > gdrive_upload15/gdrive_auth_worker2.py
+          import os
           from config9.paths3 import track_used
 
-          def fetch_daily_islamic_content(used_ids: set | None = None) -> dict:
-              track_used("islamic_data18/get_hadith_fetching3.py")
-              seen = set(used_ids or set())
+          def get_gdrive_credentials():
+              track_used("gdrive_upload15/gdrive_auth_worker2.py")
+              client_id = os.getenv("GDRIVE_CLIENT_ID", "").strip()
+              client_secret = os.getenv("GDRIVE_CLIENT_SECRET", "").strip()
+              refresh_token = os.getenv("GDRIVE_REFRESH_TOKEN", "").strip()
+              if not (client_id and client_secret and refresh_token):
+                  return None
+              from google.oauth2.credentials import Credentials
+              return Credentials(
+                  None,
+                  refresh_token=refresh_token,
+                  token_uri="https://oauth2.googleapis.com/token",
+                  client_id=client_id,
+                  client_secret=client_secret,
+              )
+          EOF
 
-              for _ in range(15):
-                  if random.choice([True, False]):
-                      ayah_num = random.randint(1, 6236)
-                      item_id = f"quran_{ayah_num}"
-                      if item_id in seen:
-                          continue
-                      try:
-                          url = f"https://api.alquran.cloud/v1/ayah/{ayah_num}/editions/quran-uthmani,en.sahih"
-                          resp = requests.get(url, timeout=15).json()
-                          items = resp.get("data") or []
-                          if len(items) >= 2:
-                              return {
-                                  "id": item_id,
-                                  "arabic": items[0]["text"].strip(),
-                                  "english": items[1]["text"].strip(),
-                                  "reference": f"Surah {items[0]['surah']['englishName']} ({items[0]['surah']['number']}:{items[0]['numberInSurah']})",
-                              }
-                      except Exception:
-                          continue
-                  else:
-                      num = random.randint(1, 42)
-                      item_id = f"nawawi_{num}"
-                      if item_id in seen:
-                          continue
-                      try:
-                          en_url = f"https://cdn.jsdelivr.net/gh/fawazahmed0/hadith-api@1/editions/eng-nawawi/{num}.json"
-                          ar_url = f"https://cdn.jsdelivr.net/gh/fawazahmed0/hadith-api@1/editions/ara-nawawi/{num}.json"
-                          en_data = requests.get(en_url, timeout=15).json()
-                          ar_data = requests.get(ar_url, timeout=15).json()
-                          return {
-                              "id": item_id,
-                              "arabic": ar_data["hadiths"][0]["text"].strip(),
-                              "english": en_data["hadiths"][0]["text"].strip(),
-                              "reference": f"40 Hadith Nawawi #{num}",
-                          }
-                      except Exception:
-                          continue
+          cat << 'EOF' > gdrive_upload15/gdrive_folder_worker3.py
+          import os
+          from config9.paths3 import track_used
 
-              return {
-                  "id": "nawawi_1",
-                  "arabic": "إِنَّمَا الأَعْمَالُ بِالنِّيَّاتِ",
-                  "english": "Actions are according to intentions.",
-                  "reference": "40 Hadith Nawawi #1",
+          def get_target_folder_id(mode: str) -> str:
+              track_used("gdrive_upload15/gdrive_folder_worker3.py")
+              mapping = {
+                  "story": os.getenv("GDRIVE_F_STORY_ID", ""),
+                  "short": os.getenv("GDRIVE_F_SHORT_ID", ""),
+                  "long": os.getenv("GDRIVE_F_LONG_ID", ""),
               }
-          EOF
-          cat << 'EOF' > islamic_data18/get_hadith_fetching3.txt
-          File Name: get_hadith_fetching3.py
-          Purpose: Fetches complete, unedited Quran verses and Hadith from open-source APIs without repeating used IDs.
-          Work: Queries AlQuran Cloud and Fawaz Hadith APIs while skipping IDs present in used_ids.
-          Output: Dictionary containing id, full arabic text, english text, and reference.
+              return mapping.get((mode or "story").lower(), "").strip()
           EOF
 
-          # 2. Hindi Narration + Strictly 2-Word Segments per Language
-          cat << 'EOF' > ai_text6/step2_script.py
-          import json
-          import os
-          import re
+          cat << 'EOF' > gdrive_upload15/gdrive_retry_worker4.py
           import time
-          import requests
           from config9.paths3 import track_used
 
-          def _two_words(text: str, fallback: str) -> str:
-              words = [w.strip() for w in (text or "").replace("\n", " ").split() if w.strip()]
-              if len(words) >= 2:
-                  return f"{words[0]} {words[1]}"
-              if len(words) == 1:
-                  fb_words = [w for w in fallback.split() if w]
-                  return f"{words[0]} {fb_words[-1] if fb_words else ''}".strip()
-              return fallback
-
-          def get_script(content: dict, mode: str = "story") -> dict:
-              track_used("ai_text6/step2_script.py")
-              ar_src = content.get("arabic", "")
-              en_src = content.get("english", "")
-              ref = content.get("reference", "")
-
-              min_segs = {"story": 10, "short": 14, "long": 24}.get(mode, 12)
-              prompt = (
-                  f"Reference: {ref}\n"
-                  f"Original text: {en_src}\n"
-                  f"Arabic text: {ar_src}\n\n"
-                  "Write a complete, faithful Hindi narration in Devanagari explaining the entire text without cutting its meaning. "
-                  f"Also split it into at least {min_segs} segments. "
-                  "Each segment MUST contain EXACTLY 2 words in 'ar', EXACTLY 2 words in 'hi', and EXACTLY 2 words in 'en'. "
-                  "Return ONLY valid JSON: {\"hindi_narration\": \"...\", \"segments\": [{\"ar\": \"w1 w2\", \"hi\": \"h1 h2\", \"en\": \"e1 e2\"}]}"
-              )
-
-              providers = [
-                  ("gemini", os.getenv("GEMINI_API_KEY", "").strip()),
-                  ("groq", os.getenv("GROQ_API_KEY", "").strip()),
-                  ("openrouter", os.getenv("OPENROUTER_API_KEY", "").strip()),
-              ]
-              for prov, key in providers:
-                  if not key:
-                      continue
+          def run_with_retry(fn, retries: int = 3, delay: float = 2.0):
+              track_used("gdrive_upload15/gdrive_retry_worker4.py")
+              last_err = None
+              for attempt in range(retries):
                   try:
-                      if prov == "gemini":
-                          url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={key}"
-                          res = requests.post(url, json={"contents": [{"parts": [{"text": prompt}]}]}, timeout=30)
-                      elif prov == "groq":
-                          res = requests.post(
-                              "https://api.groq.com/openai/v1/chat/completions",
-                              headers={"Authorization": f"Bearer {key}"},
-                              json={"model": "llama-3.3-70b-versatile", "messages": [{"role": "user", "content": prompt}]},
-                              timeout=30,
-                          )
-                      else:
-                          res = requests.post(
-                              "https://openrouter.ai/api/v1/chat/completions",
-                              headers={"Authorization": f"Bearer {key}"},
-                              json={"model": "google/gemini-2.0-flash-001", "messages": [{"role": "user", "content": prompt}]},
-                              timeout=30,
-                          )
-                      if res.status_code == 200:
-                          m = re.search(r"\{[\s\S]*\}", res.text)
-                          if m:
-                              data = json.loads(m.group(0))
-                              narration = (data.get("hindi_narration") or "").strip()
-                              raw_segs = data.get("segments") or []
-                              if narration and raw_segs:
-                                  clean_segs = [
-                                      {
-                                          "ar": _two_words(s.get("ar", ""), "كلام الله"),
-                                          "hi": _two_words(s.get("hi", ""), "सच्ची बात"),
-                                          "en": _two_words(s.get("en", ""), "True guidance"),
-                                      }
-                                      for s in raw_segs
-                                  ]
-                                  return {"hindi_narration": narration, "segments": clean_segs}
-                  except Exception:
-                      time.sleep(1)
-
-              fallback_narration = (
-                  f"{ref} की इस शिक्षा में कहा गया है: {en_src}। "
-                  "हमें इस संदेश को पूरी गहराई से समझना चाहिए और अपनी ज़िंदगी में नेकी, ईमानदारी और सही नीयत के साथ अमल करना चाहिए।"
-              )
-              fallback_segs = [
-                  {"ar": "إِنَّمَا الأَعْمَالُ", "hi": "हर अमल", "en": "Actions are"},
-                  {"ar": "بِالنِّيَّاتِ", "hi": "नीयत पर", "en": "by intentions"},
-                  {"ar": "قَالَ رَسُولُ", "hi": "रसूल ने", "en": "Messenger said"},
-                  {"ar": "اللَّهِ صَلَّى", "hi": "अल्लाह की", "en": "Allah's grace"},
-                  {"ar": "عَلَيْهِ وَسَلَّمَ", "hi": "उन पर", "en": "upon him"},
-                  {"ar": "كُلُّ امْرِئٍ", "hi": "हर इंसान", "en": "Every person"},
-                  {"ar": "مَا نَوَى", "hi": "जो चाहे", "en": "what intends"},
-                  {"ar": "طَرِيقُ الْهُدَى", "hi": "हिदायत का", "en": "Path of"},
-                  {"ar": "نُورٌ وَهُدًى", "hi": "रोशनी और", "en": "Light and"},
-                  {"ar": "ذِكْرُ اللَّهِ", "hi": "अल्लाह का", "en": "Remembrance of"},
-              ]
-              return {"hindi_narration": fallback_narration, "segments": fallback_segs}
-          EOF
-          cat << 'EOF' > ai_text6/step2_script.txt
-          File Name: step2_script.py
-          Purpose: Generates complete Hindi narration and 2-word-per-language display segments from authentic Islamic text.
-          Work: Calls configured LLM providers with strict 2-word limits for Arabic, Hindi, and English, with safe fallback.
-          Output: Dictionary with hindi_narration and segments list.
+                      return fn()
+                  except Exception as exc:
+                      last_err = exc
+                      if attempt < retries - 1:
+                          time.sleep(delay * (attempt + 1))
+              if last_err:
+                  raise last_err
+              return ""
           EOF
 
-          # 3. 100% Hindi TTS Audio + Proportional Sync Timings
-          cat << 'EOF' > tts_voice25/step3_audio.py
-          import asyncio
-          import subprocess
-          import edge_tts
-          from config9.paths3 import TEMP_DIR, track_used
+          cat << 'EOF' > gdrive_upload15/gdrive_upload_worker5.py
+          import os
+          from config9.paths3 import track_used
+          from gdrive_upload15.gdrive_auth_worker2 import get_gdrive_credentials
+          from gdrive_upload15.gdrive_folder_worker3 import get_target_folder_id
+          from gdrive_upload15.gdrive_retry_worker4 import run_with_retry
 
-          def generate_audio(segments: list, full_narration: str) -> tuple:
-              track_used("tts_voice25/step3_audio.py")
-              out_path = TEMP_DIR / "voiceover.mp3"
-              hindi_voice = "hi-IN-MadhurNeural"
+          def upload_to_gdrive(file_path: str, mode: str) -> str:
+              track_used("gdrive_upload15/gdrive_upload_worker5.py")
+              creds = get_gdrive_credentials()
+              folder_id = get_target_folder_id(mode)
+              if not creds or not folder_id or not os.path.exists(file_path):
+                  return ""
+
+              def _do_upload():
+                  from googleapiclient.discovery import build
+                  from googleapiclient.http import MediaFileUpload
+                  service = build("drive", "v3", credentials=creds)
+                  meta = {"name": os.path.basename(file_path), "parents": [folder_id]}
+                  media = MediaFileUpload(file_path, mimetype="video/mp4", resumable=True)
+                  res = service.files().create(body=meta, media_body=media, fields="id").execute()
+                  return res.get("id", "")
 
               try:
-                  async def _synth():
-                      comm = edge_tts.Communicate(text=full_narration, voice=hindi_voice)
-                      await comm.save(str(out_path))
-
-                  asyncio.run(_synth())
-                  total_dur = float(
-                      subprocess.check_output(
-                          [
-                              "ffprobe", "-v", "error",
-                              "-show_entries", "format=duration",
-                              "-of", "default=noprint_wrappers=1:nokey=1",
-                              str(out_path),
-                          ],
-                          text=True,
-                      ).strip()
-                  )
-                  total_dur = max(total_dur, 6.0)
+                  return run_with_retry(_do_upload, retries=3, delay=2.0)
               except Exception:
-                  total_dur = max(12.0, float(len(full_narration.split()) * 0.45))
-                  subprocess.run(
-                      ["ffmpeg", "-y", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo", "-t", str(total_dur), "-q:a", "6", "-acodec", "libmp3lame", str(out_path)],
-                      check=True,
-                  )
-
-              segs = segments or [{"hi": "सच्ची बात"}]
-              weights = [max(len((s.get("hi") or "").split()), 1) for s in segs]
-              total_w = sum(weights) or len(segs)
-
-              timings = []
-              cursor = 3.0  # Starts right after 3s intro
-              for w in weights:
-                  seg_dur = total_dur * (w / total_w)
-                  timings.append({"start": cursor, "end": cursor + seg_dur})
-                  cursor += seg_dur
-
-              return str(out_path), cursor, timings
-          EOF
-          cat << 'EOF' > tts_voice25/step3_audio.txt
-          File Name: step3_audio.py
-          Purpose: Synthesizes 100% Hindi voiceover audio and computes segment sync timings.
-          Work: Uses Edge TTS Hindi voice (hi-IN-MadhurNeural), probes audio length via ffprobe, and maps segment durations.
-          Output: Tuple of (audio_path, total_video_duration, segment_timings).
+                  return ""
           EOF
 
-          # 4. Stock Videos (Story=2, Short=4, Long=8)
-          cat << 'EOF' > stock_media23/step4_video.py
-          import os
-          import random
-          import subprocess
-          import time
-          import requests
-          from config9.paths3 import TEMP_DIR, track_used
-
-          def get_videos(mode: str = "story") -> list:
-              track_used("stock_media23/step4_video.py")
-              count_map = {"story": 2, "short": 4, "long": 8}
-              num = count_map.get((mode or "story").lower(), 2)
-              queries = [
-                  "mosque cinematic",
-                  "islamic calligraphy",
-                  "quran pages",
-                  "sunset sky clouds",
-                  "calm nature light",
-                  "islamic architecture",
-                  "starry night sky",
-                  "peaceful water reflection",
-              ]
-              random.shuffle(queries)
-              api_key = (os.getenv("PEXELS_API_KEY") or "").strip()
-              downloaded = []
-
-              for i in range(num):
-                  out_path = TEMP_DIR / f"stock_{mode}_{i}.mp4"
-                  if not api_key:
-                      break
-                  for _ in range(2):
-                      try:
-                          q = queries[i % len(queries)]
-                          resp = requests.get(
-                              f"https://api.pexels.com/videos/search?query={q}&orientation=portrait&per_page=3",
-                              headers={"Authorization": api_key},
-                              timeout=25,
-                          )
-                          if resp.status_code == 200:
-                              vids = resp.json().get("videos") or []
-                              chosen_link = None
-                              for v in vids:
-                                  for vf in v.get("video_files") or []:
-                                      if vf.get("link"):
-                                          chosen_link = vf["link"]
-                                          if (vf.get("width") or 0) >= 720:
-                                              break
-                                  if chosen_link:
-                                      break
-                              if chosen_link:
-                                  r = requests.get(chosen_link, stream=True, timeout=40)
-                                  if r.status_code == 200:
-                                      with open(out_path, "wb") as f:
-                                          for chunk in r.iter_content(chunk_size=1024 * 1024):
-                                              f.write(chunk)
-                                      if out_path.exists() and out_path.stat().st_size > 1024:
-                                          downloaded.append(str(out_path))
-                                          break
-                      except Exception:
-                          time.sleep(1)
-
-              if not downloaded:
-                  fb = TEMP_DIR / "fallback_bg.mp4"
-                  subprocess.run(
-                      ["ffmpeg", "-y", "-f", "lavfi", "-i", "color=c=0x0b132b:s=1080x1920:r=30:d=12", "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", str(fb)],
-                      check=True,
-                  )
-                  downloaded.append(str(fb))
-
-              while len(downloaded) < num:
-                  downloaded.append(downloaded[len(downloaded) % len(downloaded)])
-
-              return downloaded[:num]
-          EOF
-          cat << 'EOF' > stock_media23/step4_video.txt
-          File Name: step4_video.py
-          Purpose: Fetches background video clips according to video mode (2 for story, 4 for short, 8 for long).
-          Work: Queries Pexels portrait videos with safe fallback clip generation when needed.
-          Output: List of local MP4 paths matching the requested clip count.
-          EOF
-
-          # 5. ASS Subtitle Builder (3 languages, 2 words each, typing + zoom, no boxes, dynamic font & color)
-          cat << 'EOF' > engine12/step5_subtitle.py
-          import random
-          from config9.paths3 import TEMP_DIR, track_used
-
-          def _fmt_ass_time(sec: float) -> str:
-              s = max(0.0, float(sec))
-              hrs = int(s // 3600)
-              mins = int((s % 3600) // 60)
-              rem = s % 60
-              return f"{hrs}:{mins:02d}:{rem:05.2f}"
-
-          def _limit_two_words(text: str) -> str:
-              parts = [w for w in (text or "").replace("\\N", " ").split() if w]
-              return " ".join(parts[:2])
-
-          def _typing_lines(phrase: str, start_s: float, end_s: float, style_prefix: str) -> list:
-              words = [w for w in (phrase or "").split() if w][:2]
-              if not words:
-                  return []
-              dur = max(0.2, end_s - start_s)
-              step = dur / len(words)
-              events = []
-              acc = ""
-              for idx, w in enumerate(words):
-                  acc = f"{acc} {w}".strip()
-                  t0 = start_s + idx * step
-                  t1 = end_s if idx == len(words) - 1 else start_s + (idx + 1) * step
-                  # Typing reveal + subtle zoom-in + fade out, no box/border background
-                  fx = "{\\fad(70,90)\\fscx85\\fscy85\\t(0,140,\\fscx105\\fscy105)\\t(140,260,\\fscx100\\fscy100)}"
-                  events.append(f"Dialogue: 0,{_fmt_ass_time(t0)},{_fmt_ass_time(t1)},Default,,0,0,0,,{fx}{style_prefix}{acc}")
-              return events
-
-          def create_ass(segments: list, timings: list) -> str:
-              track_used("engine12/step5_subtitle.py")
-              ass_path = TEMP_DIR / "dynamic_text.ass"
-
-              ar_fonts = ["Noto Naskh Arabic", "Cairo"]
-              hi_fonts = ["Mukta", "Noto Sans Devanagari"]
-              en_fonts = ["Oswald", "Montserrat"]
-
-              a_font = random.choice(ar_fonts)
-              h_font = random.choice(hi_fonts)
-              e_font = random.choice(en_fonts)
-
-              palettes = [
-                  ("00F5FF", "00FF9D", "4DEEEA"),
-                  ("00D7FF", "7CF4FF", "FFFFFF"),
-                  ("38BDF8", "FDE047", "A7F3D0"),
-                  ("67E8F9", "FCA5A5", "FDE68A"),
-              ]
-
-              # BorderStyle=1 with BackColour=&H00000000 ensures zero boxes around text
-              header = (
-                  "[Script Info]\n"
-                  "ScriptType: v4.00+\n"
-                  "PlayResX: 1080\n"
-                  "PlayResY: 1920\n\n"
-                  "[V4+ Styles]\n"
-                  "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
-                  f"Style: Default,{h_font},68,&H00FFFFFF,&H000000FF,&H00050505,&H00000000,-1,0,0,0,100,100,1,0,1,4,2,2,60,60,260,1\n\n"
-                  "[Events]\n"
-                  "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
-              )
-
-              with open(ass_path, "w", encoding="utf-8") as f:
-                  f.write(header)
-                  for i, seg in enumerate(segments or []):
-                      if i >= len(timings):
-                          break
-                      t_start = timings[i]["start"]
-                      t_end = timings[i]["end"]
-                      c_ar, c_hi, c_en = palettes[i % len(palettes)]
-
-                      ar_txt = _limit_two_words(seg.get("ar", ""))
-                      hi_txt = _limit_two_words(seg.get("hi", ""))
-                      en_txt = _limit_two_words(seg.get("en", ""))
-
-                      # Position 3 clean lines vertically without any boxes
-                      ar_prefix = f"{{\\an5\\pos(540,860)\\fn{a_font}\\fs74\\c&H{c_ar}&}}"
-                      hi_prefix = f"{{\\an5\\pos(540,975)\\fn{h_font}\\fs66\\c&H{c_hi}&}}"
-                      en_prefix = f"{{\\an5\\pos(540,1085)\\fn{e_font}\\fs56\\c&H{c_en}&}}"
-
-                      for line in _typing_lines(ar_txt, t_start, t_end, ar_prefix):
-                          f.write(line + "\n")
-                      for line in _typing_lines(hi_txt, t_start, t_end, hi_prefix):
-                          f.write(line + "\n")
-                      for line in _typing_lines(en_txt, t_start, t_end, en_prefix):
-                          f.write(line + "\n")
-
-              return str(ass_path)
-          EOF
-          cat << 'EOF' > engine12/step5_subtitle.txt
-          File Name: step5_subtitle.py
-          Purpose: Generates ASS subtitles with 3 languages (2 words each), typing/zoom animation, dynamic fonts/colors, and no boxes.
-          Work: Maps each segment timing into progressive word-by-word typing lines for Arabic, Hindi, and English.
-          Output: Path to generated dynamic_text.ass subtitle file.
-          EOF
-
-          # 6. Render Engine (Cinematic Intro with Zoom + Logo, 2/4/8 Stock Clips, Outro & CTA, Watermark Logo, BGM)
-          cat << 'EOF' > engine12/step6_render.py
-          import os
-          import random
-          import subprocess
-          import requests
-          from PIL import Image, ImageDraw, ImageFilter, ImageFont
-          from config9.paths3 import TEMP_DIR, track_used
-
-          def _build_card(title: str, subtitle: str, kind: str, logo_path: str) -> str:
-              bgs = [(9, 14, 28), (22, 12, 34), (7, 25, 22), (26, 14, 16), (12, 16, 24)]
-              bg = random.choice(bgs)
-              glow = random.choice([(0, 210, 255), (255, 200, 50), (60, 255, 170), (140, 120, 255)])
-              fg = random.choice([(255, 255, 255), (255, 223, 100), (190, 245, 255)])
-              font_file = random.choice(["fonts/Montserrat-Bold.ttf", "fonts/Oswald-Bold.ttf", "fonts/Cairo-Bold.ttf"])
-
-              img = Image.new("RGBA", (1080, 1920), bg + (255,))
-              glow_layer = Image.new("RGBA", (1080, 1920), (0, 0, 0, 0))
-              gdraw = ImageDraw.Draw(glow_layer)
-              gdraw.ellipse([140, 560, 940, 1360], fill=glow + (55,))
-              glow_layer = glow_layer.filter(ImageFilter.GaussianBlur(120))
-              img = Image.alpha_composite(img, glow_layer)
-
-              draw = ImageDraw.Draw(img)
-              try:
-                  f_big = ImageFont.truetype(font_file, 88)
-                  f_sub = ImageFont.truetype(font_file, 44)
-              except Exception:
-                  f_big = f_sub = ImageFont.load_default()
-
-              if kind == "intro" and logo_path and os.path.exists(logo_path):
-                  try:
-                      lg = Image.open(logo_path).convert("RGBA")
-                      lg.thumbnail((280, 280))
-                      img.alpha_composite(lg, ((1080 - lg.width) // 2, 540))
-                  except Exception:
-                      pass
-                  draw.text((540, 920), title, font=f_big, fill=fg, anchor="mm")
-                  draw.text((540, 1040), subtitle, font=f_sub, fill=(210, 220, 235), anchor="mm")
-              elif kind == "outro":
-                  draw.text((540, 900), title, font=f_big, fill=fg, anchor="mm")
-                  draw.text((540, 1030), subtitle, font=f_sub, fill=(210, 220, 235), anchor="mm")
-              else:
-                  draw.text((540, 900), title, font=f_big, fill=glow, anchor="mm")
-                  draw.text((540, 1030), subtitle, font=f_sub, fill=fg, anchor="mm")
-
-              out_file = TEMP_DIR / f"{kind}_{random.randint(1000, 9999)}.png"
-              img.convert("RGB").save(out_file, quality=95)
-              return str(out_file)
-
-          def render_video(stock_vids: list, voice_path: str, ass_file: str, total_dur: float, mode: str) -> str:
-              track_used("engine12/step6_render.py")
-              target_counts = {"story": 2, "short": 4, "long": 8}
-              wanted = target_counts.get((mode or "story").lower(), 2)
-              clips = list(stock_vids or [])
-              if not clips:
-                  fb = TEMP_DIR / "render_fallback.mp4"
-                  subprocess.run(
-                      ["ffmpeg", "-y", "-f", "lavfi", "-i", "color=c=0x0b132b:s=1080x1920:r=30:d=10", "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", str(fb)],
-                      check=True,
-                  )
-                  clips = [str(fb)]
-              while len(clips) < wanted:
-                  clips.append(clips[len(clips) % len(clips)])
-              clips = clips[:wanted]
-
-              logo_path = "logo19/logo_transparent.png" if os.path.exists("logo19/logo_transparent.png") else ("logo19/logo.png" if os.path.exists("logo19/logo.png") else "")
-
-              intro_img = _build_card("SAWAJ STUDIO", random.choice(["Authentic Wisdom", "Daily Reflection", "Pure Guidance"]), "intro", logo_path)
-              outro_img = _build_card("JAZAKALLAH KHAIR", random.choice(["Share the Good", "May Allah Bless You"]), "outro", logo_path)
-              cta_img = _build_card("SUBSCRIBE NOW", "@SawajStudio", "cta", logo_path)
-
-              bgm_path = TEMP_DIR / "bgm.mp3"
-              has_bgm = False
-              try:
-                  r = requests.get("https://github.com/rafaelreis-hotmart/Audio-Sample-files/raw/master/sample.mp3", timeout=25)
-                  if r.status_code == 200 and len(r.content) > 1024:
-                      bgm_path.write_bytes(r.content)
-                      has_bgm = True
-              except Exception:
-                  has_bgm = False
-
-              intro_sec = 3.0
-              outro_sec = 3.0
-              cta_sec = 3.0
-              main_sec = max(6.0, float(total_dur) - intro_sec)
-              per_clip = max(2.0, main_sec / len(clips))
-
-              inputs = [
-                  "-loop", "1", "-t", str(intro_sec), "-i", intro_img,
-              ]
-              for c in clips:
-                  inputs.extend(["-stream_loop", "-1", "-i", c])
-              inputs.extend([
-                  "-loop", "1", "-t", str(outro_sec), "-i", outro_img,
-                  "-loop", "1", "-t", str(cta_sec), "-i", cta_img,
-                  "-i", voice_path,
-              ])
-              idx_cursor = 1 + len(clips) + 2
-              voice_idx = idx_cursor
-              idx_cursor += 1
-
-              bgm_idx = None
-              if has_bgm:
-                  inputs.extend(["-stream_loop", "-1", "-i", str(bgm_path)])
-                  bgm_idx = idx_cursor
-                  idx_cursor += 1
-
-              wm_idx = None
-              if logo_path:
-                  inputs.extend(["-i", logo_path])
-                  wm_idx = idx_cursor
-
-              filters = [
-                  f"[0:v]scale=1080:1920,zoompan=z='min(zoom+0.0015,1.35)':d=90:s=1080x1920:fps=30,setsar=1,fade=t=in:st=0:d=0.6,fade=t=out:st=2.4:d=0.6[v_intro]"
-              ]
-              concat_chain = "[v_intro]"
-              for i in range(len(clips)):
-                  filters.append(
-                      f"[{1 + i}:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30,setsar=1,trim=duration={per_clip},setpts=PTS-STARTPTS[v_c{i}]"
-                  )
-                  concat_chain += f"[v_c{i}]"
-
-              outro_in = 1 + len(clips)
-              cta_in = 2 + len(clips)
-              filters.append(f"[{outro_in}:v]scale=1080:1920,fps=30,setsar=1,fade=t=in:st=0:d=0.5[v_outro]")
-              filters.append(f"[{cta_in}:v]scale=1080:1920,fps=30,setsar=1,fade=t=in:st=0:d=0.5[v_cta]")
-              concat_chain += "[v_outro][v_cta]"
-
-              total_v_parts = 1 + len(clips) + 2
-              filters.append(f"{concat_chain}concat=n={total_v_parts}:v=1:a=0[v_base]")
-
-              sub_target = "[v_base]"
-              if wm_idx is not None:
-                  filters.append(f"[{wm_idx}:v]scale=170:-1,format=rgba,colorchannelmixer=aa=0.55[v_wm]")
-                  filters.append(f"[v_base][v_wm]overlay=W-w-36:36[v_wm_done]")
-                  sub_target = "[v_wm_done]"
-
-              safe_ass = str(ass_file).replace("\\", "/").replace(":", "\\:")
-              filters.append(f"{sub_target}subtitles='{safe_ass}':fontsdir=fonts,format=yuv420p[v_final]")
-
-              delay_ms = int(intro_sec * 1000)
-              if has_bgm and bgm_idx is not None:
-                  filters.append(f"[{voice_idx}:a]adelay={delay_ms}|{delay_ms},aresample=44100[a_voice]")
-                  filters.append(f"[{bgm_idx}:a]volume=0.14,aresample=44100[a_bgm]")
-                  filters.append("[a_voice][a_bgm]amix=inputs=2:duration=first[a_final]")
-              else:
-                  filters.append(f"[{voice_idx}:a]adelay={delay_ms}|{delay_ms},aresample=44100[a_final]")
-
-              final_out = TEMP_DIR / f"{mode}_final.mp4"
-              cmd = [
-                  "ffmpeg", "-y",
-                  *inputs,
-                  "-filter_complex", ";".join(filters),
-                  "-map", "[v_final]",
-                  "-map", "[a_final]",
-                  "-c:v", "libx264",
-                  "-preset", "fast",
-                  "-crf", "20",
-                  "-c:a", "aac",
-                  "-b:a", "192k",
-                  "-shortest",
-                  str(final_out),
-              ]
-              subprocess.run(cmd, check=True)
-              return str(final_out)
-          EOF
-          cat << 'EOF' > engine12/step6_render.txt
-          File Name: step6_render.py
-          Purpose: Renders vertical 1080x1920 video with zoomed intro + logo, 2/4/8 background clips, outro, CTA, transparent watermark, and BGM.
-          Work: Composes intro/outro/CTA cards with PIL, merges video clips and subtitles via FFmpeg, and mixes Hindi voiceover with soft background music.
-          Output: Path to final rendered MP4 video.
-          EOF
-
-          # 7. Orchestrator (Strict Telegram updates + History save + GDrive upload)
-          cat << 'EOF' > engine12/orchestrator.py
-          import os
-          import requests
-          from config9.paths3 import TEMP_DIR, track_used
-          from engine12.history_worker6 import load_used_ids, save_used_id
-          from islamic_data18.get_hadith_fetching3 import fetch_daily_islamic_content
-          from ai_text6.step2_script import get_script
-          from tts_voice25.step3_audio import generate_audio
-          from stock_media23.step4_video import get_videos
-          from engine12.step5_subtitle import create_ass
-          from engine12.step6_render import render_video
+          cat << 'EOF' > gdrive_upload15/story_upload8.py
           from gdrive_upload15.gdrive_upload_worker5 import upload_to_gdrive
 
-          def send_tg(msg: str) -> None:
-              token = (os.getenv("TELEGRAM_TOKEN") or "").strip()
-              chat_id = (os.getenv("TELEGRAM_CHAT_ID") or "").strip()
-              if not token or not chat_id:
-                  raise RuntimeError("Telegram credentials missing; halting workflow.")
-              url = f"https://api.telegram.org/bot{token}/sendMessage"
-              resp = requests.post(url, json={"chat_id": chat_id, "text": msg, "parse_mode": "HTML"}, timeout=15)
-              if resp.status_code != 200:
-                  raise RuntimeError(f"Telegram send failed ({resp.status_code}): {resp.text}")
-
-          def run(mode: str = "story") -> None:
-              track_used("engine12/orchestrator.py")
-              TEMP_DIR.mkdir(parents=True, exist_ok=True)
-              send_tg(f"🚀 <b>Sawaj Studio Started</b> | Mode: <b>{mode}</b>")
-
-              try:
-                  used_ids = load_used_ids()
-                  content = fetch_daily_islamic_content(used_ids)
-                  if content.get("id"):
-                      save_used_id(content["id"])
-                  send_tg(f"✅ <b>1/6 Content Loaded:</b> {content.get('reference', 'Authentic Source')}")
-
-                  script = get_script(content, mode)
-                  send_tg("✅ <b>2/6 Hindi Narration & 2-Word Segments Ready</b>")
-
-                  voice_path, total_dur, timings = generate_audio(script.get("segments", []), script.get("hindi_narration", ""))
-                  send_tg(f"✅ <b>3/6 Hindi Audio Ready</b> ({int(total_dur)}s)")
-
-                  vids = get_videos(mode)
-                  send_tg(f"✅ <b>4/6 Background Clips Ready</b> ({len(vids)} clips)")
-
-                  ass_path = create_ass(script.get("segments", []), timings)
-                  send_tg("✅ <b>5/6 Typing Subtitles Ready</b>")
-
-                  final_vid = render_video(vids, voice_path, ass_path, total_dur, mode)
-                  send_tg("✅ <b>6/6 Video Rendered</b>")
-
-                  drive_id = upload_to_gdrive(final_vid, mode)
-                  if drive_id:
-                      send_tg(f"🎉 <b>Uploaded to Google Drive</b>\nhttps://drive.google.com/file/d/{drive_id}/view")
-                  else:
-                      send_tg("⚠️ <b>Video Rendered</b> (GDrive upload skipped or missing credentials)")
-              except Exception as exc:
-                  send_tg(f"❌ <b>Pipeline Failed:</b> {str(exc)}")
-                  raise
-
-          if __name__ == "__main__":
-              run((os.getenv("VIDEO_MODE") or "story").strip().lower())
-          EOF
-          cat << 'EOF' > engine12/orchestrator.txt
-          File Name: orchestrator.py
-          Purpose: Coordinates the full video pipeline and enforces Telegram step notifications.
-          Work: Loads used history, fetches authentic content, builds script/audio/clips/subtitles, renders video, uploads to Google Drive, and stops on Telegram failure.
-          Output: Final rendered video and Google Drive link sent to Telegram.
+          def upload_story(file_path: str) -> str:
+              return upload_to_gdrive(file_path, "story")
           EOF
 
-      - name: "💾 Commit Updates Without Deleting Files"
-        run: |
-          git config user.name "Sawaj Studio Bot"
-          git config user.email "bot@users.noreply.github.com"
-          git add -A
-          git diff --staged --quiet || (git commit -m "fix: update pipeline without deleting any repository files" && git push)
+          cat << 'EOF' > gdrive_upload15/short_upload7.py
+          from gdrive_upload15.gdrive_upload_worker5 import upload_to_gdrive
+
+          def upload_short(file_path: str) -> str:
+              return upload_to_gdrive(file_path, "short")
+          EOF
+
+          cat << 'EOF' > gdrive_upload15/long_upload6.py
+          from gdrive_upload15.gdrive_upload_worker5 import upload_to_gdrive
+
+          def upload_long(file_path: str) -> str:
+              return upload_to_gdrive(file_path, "long")
+          EOF
+
+          # 3. Dynamic Palettes & Gradients for Intro, Outro, CTA, Main Video
+          cat << 'EOF' > intro_3_to_5sec17/palette6.py
+          import random
+          from config9.paths3 import track_used
+
+          def get_intro_palette() -> dict:
+              track_used("intro_3_to_5sec17/palette6.py")
+              options = [
+                  {"bg": (10, 15, 30), "accent": (0, 215, 255), "text": (255, 255, 255)},
+                  {"bg": (24, 12, 36), "accent": (255, 205, 60), "text": (255, 250, 230)},
+                  {"bg": (8, 26, 22), "accent": (64, 255, 180), "text": (240, 255, 250)},
+              ]
+              return random.choice(options)
+          EOF
+
+          cat << 'EOF' > outro_3_to_5sec21/palette6.py
+          import random
+          from config9.paths3 import track_used
+
+          def get_outro_palette() -> dict:
+              track_used("outro_3_to_5sec21/palette6.py")
+              options = [
+                  {"bg": (14, 20, 38), "accent": (255, 215, 0), "text": (255, 255, 255)},
+                  {"bg": (26, 12, 28), "accent": (92, 225, 230), "text": (245, 248, 255)},
+                  {"bg": (10, 24, 18), "accent": (255, 110, 160), "text": (255, 255, 255)},
+              ]
+              return random.choice(options)
+          EOF
+
+          cat << 'EOF' > cta_3_to_5sec10/palette7.py
+          import random
+          from config9.paths3 import track_used
+
+          def get_cta_palette() -> dict:
+              track_used("cta_3_to_5sec10/palette7.py")
+              options = [
+                  {"bg": (16, 18, 30), "accent": (255, 60, 130), "text": (255, 255, 255)},
+                  {"bg": (12, 24, 34), "accent": (250, 190, 20), "text": (255, 255, 255)},
+                  {"bg": (20, 14, 32), "accent": (56, 210, 240), "text": (255, 255, 255)},
+              ]
+              return random.choice(options)
+          EOF
+
+          # 4. Fix Intro, Outro, CTA & Overlay Workers to Use Local fonts/ Folder
+          cat << 'EOF' > intro_3_to_5sec17/intro_maker_worker4.py
+          import os
+          import random
+          from PIL import Image, ImageDraw, ImageFont
+          from config9.paths3 import TEMP_DIR, track_used
+          from intro_3_to_5sec17.palette6 import get_intro_palette
+
+          def build_dynamic_intro_
