@@ -1,0 +1,5 @@
+File Name: intro_maker_worker4.py
+Folder: intro_3_to_5sec17
+Purpose: Modular worker file for Sawaj Studio video automation.
+Functions/Exports: build_dynamic_intro_card
+Policy: Preserves all existing repository files without deletion.

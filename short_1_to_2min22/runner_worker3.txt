@@ -1,0 +1,5 @@
+File Name: runner_worker3.py
+Folder: short_1_to_2min22
+Purpose: Modular worker file for Sawaj Studio video automation.
+Functions/Exports: run
+Policy: Preserves all existing repository files without deletion.

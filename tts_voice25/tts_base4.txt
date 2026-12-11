@@ -1,0 +1,5 @@
+File Name: tts_base4.py
+Folder: tts_voice25
+Purpose: Modular worker file for Sawaj Studio video automation.
+Functions/Exports: synthesize_hindi_voice
+Policy: Preserves all existing repository files without deletion.

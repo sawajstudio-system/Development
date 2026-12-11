@@ -1,4 +1,5 @@
 File Name: paths3.py
-Purpose: Defines file paths and ensures required directories exist.
-Work: Sets variables for TEMP_DIR, LOG_DIR, STATE_DIR, and FONTS_DIR. Also includes 'track_used' to log files.
-Output: Path objects and a tracker function.
+Folder: config9
+Purpose: Modular worker file for Sawaj Studio video automation.
+Functions/Exports: track_used
+Policy: Preserves all existing repository files without deletion.

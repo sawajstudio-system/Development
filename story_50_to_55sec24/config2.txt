@@ -1,0 +1,5 @@
+File Name: config2.py
+Folder: story_50_to_55sec24
+Purpose: Modular worker file for Sawaj Studio video automation.
+Functions/Exports: package initialization / module constants
+Policy: Preserves all existing repository files without deletion.

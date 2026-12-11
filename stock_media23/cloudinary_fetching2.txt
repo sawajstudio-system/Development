@@ -1,0 +1,5 @@
+File Name: cloudinary_fetching2.py
+Folder: stock_media23
+Purpose: Modular worker file for Sawaj Studio video automation.
+Functions/Exports: upload_cloudinary
+Policy: Preserves all existing repository files without deletion.

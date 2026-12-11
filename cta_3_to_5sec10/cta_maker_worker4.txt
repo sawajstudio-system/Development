@@ -1,0 +1,5 @@
+File Name: cta_maker_worker4.py
+Folder: cta_3_to_5sec10
+Purpose: Modular worker file for Sawaj Studio video automation.
+Functions/Exports: build_dynamic_cta_card
+Policy: Preserves all existing repository files without deletion.

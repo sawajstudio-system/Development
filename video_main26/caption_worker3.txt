@@ -1,0 +1,5 @@
+File Name: caption_worker3.py
+Folder: video_main26
+Purpose: Modular worker file for Sawaj Studio video automation.
+Functions/Exports: normalize_two_words
+Policy: Preserves all existing repository files without deletion.

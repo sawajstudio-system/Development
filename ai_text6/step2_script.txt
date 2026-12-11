@@ -1,4 +1,5 @@
 File Name: step2_script.py
-Purpose: Generates complete Hindi narration and 2-word-per-language display segments from authentic Islamic text.
-Work: Calls configured LLM providers with strict 2-word limits for Arabic, Hindi, and English, with safe fallback.
-Output: Dictionary with hindi_narration and segments list.
+Folder: ai_text6
+Purpose: Modular worker file for Sawaj Studio video automation.
+Functions/Exports: _two_words, get_script
+Policy: Preserves all existing repository files without deletion.

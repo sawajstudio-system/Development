@@ -1,0 +1,5 @@
+File Name: long_upload6.py
+Folder: gdrive_upload15
+Purpose: Modular worker file for Sawaj Studio video automation.
+Functions/Exports: helper
+Policy: Preserves all existing repository files without deletion.

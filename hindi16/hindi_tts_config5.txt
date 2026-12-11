@@ -1,0 +1,5 @@
+File Name: hindi_tts_config5.py
+Folder: hindi16
+Purpose: Modular worker file for Sawaj Studio video automation.
+Functions/Exports: get_hindi_voice_settings
+Policy: Preserves all existing repository files without deletion.

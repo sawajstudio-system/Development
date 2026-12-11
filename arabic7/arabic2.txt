@@ -1,0 +1,5 @@
+File Name: arabic2.py
+Folder: arabic7
+Purpose: Modular worker file for Sawaj Studio video automation.
+Functions/Exports: format_arabic
+Policy: Preserves all existing repository files without deletion.

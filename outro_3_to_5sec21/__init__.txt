@@ -1,0 +1,5 @@
+File Name: __init__.py
+Folder: outro_3_to_5sec21
+Purpose: Modular worker file for Sawaj Studio video automation.
+Functions/Exports: package initialization / module constants
+Policy: Preserves all existing repository files without deletion.

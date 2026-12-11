@@ -1,4 +1,5 @@
 File Name: step5_subtitle.py
-Purpose: Generates ASS subtitles with 3 languages (2 words each), typing/zoom animation, dynamic fonts/colors, and no boxes.
-Work: Maps each segment timing into progressive word-by-word typing lines for Arabic, Hindi, and English.
-Output: Path to generated dynamic_text.ass subtitle file.
+Folder: engine12
+Purpose: Modular worker file for Sawaj Studio video automation.
+Functions/Exports: _fmt_ass_time, _typing_events, create_ass
+Policy: Preserves all existing repository files without deletion.

@@ -1,0 +1,5 @@
+File Name: visual_fx_worker9.py
+Folder: video_main26
+Purpose: Modular worker file for Sawaj Studio video automation.
+Functions/Exports: get_cinematic_eq
+Policy: Preserves all existing repository files without deletion.

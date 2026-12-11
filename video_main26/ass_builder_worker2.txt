@@ -1,0 +1,5 @@
+File Name: ass_builder_worker2.py
+Folder: video_main26
+Purpose: Modular worker file for Sawaj Studio video automation.
+Functions/Exports: pick_dynamic_fonts
+Policy: Preserves all existing repository files without deletion.

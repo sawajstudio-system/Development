@@ -1,0 +1,5 @@
+File Name: composer_image_worker4.py
+Folder: video_main26
+Purpose: Modular worker file for Sawaj Studio video automation.
+Functions/Exports: render_three_lang_overlay
+Policy: Preserves all existing repository files without deletion.

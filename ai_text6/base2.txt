@@ -1,0 +1,5 @@
+File Name: base2.py
+Folder: ai_text6
+Purpose: Modular worker file for Sawaj Studio video automation.
+Functions/Exports: _extract_json, generate_script_bundle
+Policy: Preserves all existing repository files without deletion.

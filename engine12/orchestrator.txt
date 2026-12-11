@@ -1,4 +1,5 @@
 File Name: orchestrator.py
-Purpose: Coordinates the full video pipeline and enforces Telegram step notifications.
-Work: Loads used history, fetches authentic content, builds script/audio/clips/subtitles, renders video, uploads to Google Drive, and stops on Telegram failure.
-Output: Final rendered video and Google Drive link sent to Telegram.
+Folder: engine12
+Purpose: Modular worker file for Sawaj Studio video automation.
+Functions/Exports: send_tg, run
+Policy: Preserves all existing repository files without deletion.

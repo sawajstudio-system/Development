@@ -1,0 +1,5 @@
+File Name: pixabay_music_fetching6.py
+Folder: stock_media23
+Purpose: Modular worker file for Sawaj Studio video automation.
+Functions/Exports: fetch_pixabay_music
+Policy: Preserves all existing repository files without deletion.

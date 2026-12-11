@@ -1,0 +1,5 @@
+File Name: translator_fetching10.py
+Folder: ai_text6
+Purpose: Modular worker file for Sawaj Studio video automation.
+Functions/Exports: translate_text
+Policy: Preserves all existing repository files without deletion.

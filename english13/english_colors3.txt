@@ -1,0 +1,5 @@
+File Name: english_colors3.py
+Folder: english13
+Purpose: Modular worker file for Sawaj Studio video automation.
+Functions/Exports: get_english_color
+Policy: Preserves all existing repository files without deletion.

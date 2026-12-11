@@ -1,0 +1,5 @@
+File Name: status10.py
+Folder: engine12
+Purpose: Modular worker file for Sawaj Studio video automation.
+Functions/Exports: status
+Policy: Preserves all existing repository files without deletion.

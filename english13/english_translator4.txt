@@ -1,0 +1,5 @@
+File Name: english_translator4.py
+Folder: english13
+Purpose: Modular worker file for Sawaj Studio video automation.
+Functions/Exports: to_english
+Policy: Preserves all existing repository files without deletion.

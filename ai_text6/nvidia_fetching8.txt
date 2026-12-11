@@ -1,0 +1,5 @@
+File Name: nvidia_fetching8.py
+Folder: ai_text6
+Purpose: Modular worker file for Sawaj Studio video automation.
+Functions/Exports: call_nvidia
+Policy: Preserves all existing repository files without deletion.

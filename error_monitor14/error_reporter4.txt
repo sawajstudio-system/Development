@@ -1,0 +1,5 @@
+File Name: error_reporter4.py
+Folder: error_monitor14
+Purpose: Modular worker file for Sawaj Studio video automation.
+Functions/Exports: check
+Policy: Preserves all existing repository files without deletion.

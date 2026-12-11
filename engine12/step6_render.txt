@@ -1,4 +1,5 @@
 File Name: step6_render.py
-Purpose: Renders vertical 1080x1920 video with zoomed intro + logo, 2/4/8 background clips, outro, CTA, transparent watermark, and BGM.
-Work: Composes intro/outro/CTA cards with PIL, merges video clips and subtitles via FFmpeg, and mixes Hindi voiceover with soft background music.
-Output: Path to final rendered MP4 video.
+Folder: engine12
+Purpose: Modular worker file for Sawaj Studio video automation.
+Functions/Exports: _build_card, render_video
+Policy: Preserves all existing repository files without deletion.

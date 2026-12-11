@@ -1,0 +1,5 @@
+File Name: hindi2.py
+Folder: hindi16
+Purpose: Modular worker file for Sawaj Studio video automation.
+Functions/Exports: format_hindi
+Policy: Preserves all existing repository files without deletion.

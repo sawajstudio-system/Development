@@ -1,0 +1,5 @@
+File Name: pollinations_fetching8.py
+Folder: stock_media23
+Purpose: Modular worker file for Sawaj Studio video automation.
+Functions/Exports: fetch_pollinations_image
+Policy: Preserves all existing repository files without deletion.

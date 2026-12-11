@@ -1,1 +1,5 @@
-Package initializer for engine12.
+File Name: __init__.py
+Folder: engine12
+Purpose: Modular worker file for Sawaj Studio video automation.
+Functions/Exports: package initialization / module constants
+Policy: Preserves all existing repository files without deletion.

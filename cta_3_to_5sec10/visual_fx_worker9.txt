@@ -1,0 +1,5 @@
+File Name: visual_fx_worker9.py
+Folder: cta_3_to_5sec10
+Purpose: Modular worker file for Sawaj Studio video automation.
+Functions/Exports: apply_fx
+Policy: Preserves all existing repository files without deletion.

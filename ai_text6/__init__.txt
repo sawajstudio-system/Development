@@ -1,1 +1,5 @@
-Package initializer for ai_text6.
+File Name: __init__.py
+Folder: ai_text6
+Purpose: Modular worker file for Sawaj Studio video automation.
+Functions/Exports: package initialization / module constants
+Policy: Preserves all existing repository files without deletion.

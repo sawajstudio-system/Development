@@ -1,0 +1,5 @@
+File Name: outro_ai_worker4.py
+Folder: outro_3_to_5sec21
+Purpose: Modular worker file for Sawaj Studio video automation.
+Functions/Exports: apply_fx
+Policy: Preserves all existing repository files without deletion.

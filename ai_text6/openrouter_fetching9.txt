@@ -1,0 +1,5 @@
+File Name: openrouter_fetching9.py
+Folder: ai_text6
+Purpose: Modular worker file for Sawaj Studio video automation.
+Functions/Exports: call_openrouter
+Policy: Preserves all existing repository files without deletion.

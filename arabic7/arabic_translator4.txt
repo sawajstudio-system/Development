@@ -1,0 +1,5 @@
+File Name: arabic_translator4.py
+Folder: arabic7
+Purpose: Modular worker file for Sawaj Studio video automation.
+Functions/Exports: to_arabic
+Policy: Preserves all existing repository files without deletion.

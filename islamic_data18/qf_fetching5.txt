@@ -1,0 +1,5 @@
+File Name: qf_fetching5.py
+Folder: islamic_data18
+Purpose: Modular worker file for Sawaj Studio video automation.
+Functions/Exports: fetch_quran_ayah
+Policy: Preserves all existing repository files without deletion.

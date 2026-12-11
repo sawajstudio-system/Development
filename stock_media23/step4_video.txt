@@ -1,4 +1,5 @@
 File Name: step4_video.py
-Purpose: Fetches background video clips according to video mode (2 for story, 4 for short, 8 for long).
-Work: Queries Pexels portrait videos with safe fallback clip generation when needed.
-Output: List of local MP4 paths matching the requested clip count.
+Folder: stock_media23
+Purpose: Modular worker file for Sawaj Studio video automation.
+Functions/Exports: get_videos
+Policy: Preserves all existing repository files without deletion.

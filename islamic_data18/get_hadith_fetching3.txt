@@ -1,4 +1,5 @@
 File Name: get_hadith_fetching3.py
-Purpose: Fetches complete, unedited Quran verses and Hadith from open-source APIs without repeating used IDs.
-Work: Queries AlQuran Cloud and Fawaz Hadith APIs while skipping IDs present in used_ids.
-Output: Dictionary containing id, full arabic text, english text, and reference.
+Folder: islamic_data18
+Purpose: Modular worker file for Sawaj Studio video automation.
+Functions/Exports: fetch_daily_islamic_content
+Policy: Preserves all existing repository files without deletion.

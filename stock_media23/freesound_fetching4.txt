@@ -1,0 +1,5 @@
+File Name: freesound_fetching4.py
+Folder: stock_media23
+Purpose: Modular worker file for Sawaj Studio video automation.
+Functions/Exports: fetch_freesound
+Policy: Preserves all existing repository files without deletion.

@@ -1,5 +1,7 @@
 import random
 from config9.paths3 import TEMP_DIR, track_used
+from video_main26.ass_builder_worker2 import pick_dynamic_fonts
+from video_main26.caption_worker3 import normalize_two_words
 
 def _fmt_ass_time(sec: float) -> str:
     s = max(0.0, float(sec))
@@ -8,38 +10,26 @@ def _fmt_ass_time(sec: float) -> str:
     rem = s % 60
     return f"{hrs}:{mins:02d}:{rem:05.2f}"
 
-def _limit_two_words(text: str) -> str:
-    parts = [w for w in (text or "").replace("\\N", " ").split() if w]
-    return " ".join(parts[:2])
-
-def _typing_lines(phrase: str, start_s: float, end_s: float, style_prefix: str) -> list:
+def _typing_events(phrase: str, start_s: float, end_s: float, prefix_tag: str) -> list:
     words = [w for w in (phrase or "").split() if w][:2]
     if not words:
         return []
-    dur = max(0.2, end_s - start_s)
+    dur = max(0.25, end_s - start_s)
     step = dur / len(words)
-    events = []
-    acc = ""
-    for idx, w in enumerate(words):
-        acc = f"{acc} {w}".strip()
-        t0 = start_s + idx * step
-        t1 = end_s if idx == len(words) - 1 else start_s + (idx + 1) * step
-        # Typing reveal + subtle zoom-in + fade out, no box/border background
-        fx = "{\\fad(70,90)\\fscx85\\fscy85\\t(0,140,\\fscx105\\fscy105)\\t(140,260,\\fscx100\\fscy100)}"
-        events.append(f"Dialogue: 0,{_fmt_ass_time(t0)},{_fmt_ass_time(t1)},Default,,0,0,0,,{fx}{style_prefix}{acc}")
-    return events
+    lines = []
+    built = ""
+    for i, w in enumerate(words):
+        built = f"{built} {w}".strip()
+        t0 = start_s + i * step
+        t1 = end_s if i == len(words) - 1 else start_s + (i + 1) * step
+        anim = "{\\fad(60,70)\\fscx82\\fscy82\\t(0,150,\\fscx106\\fscy106)\\t(150,260,\\fscx100\\fscy100)}"
+        lines.append(f"Dialogue: 0,{_fmt_ass_time(t0)},{_fmt_ass_time(t1)},Default,,0,0,0,,{anim}{prefix_tag}{built}")
+    return lines
 
 def create_ass(segments: list, timings: list) -> str:
     track_used("engine12/step5_subtitle.py")
     ass_path = TEMP_DIR / "dynamic_text.ass"
-
-    ar_fonts = ["Noto Naskh Arabic", "Cairo"]
-    hi_fonts = ["Mukta", "Noto Sans Devanagari"]
-    en_fonts = ["Oswald", "Montserrat"]
-
-    a_font = random.choice(ar_fonts)
-    h_font = random.choice(hi_fonts)
-    e_font = random.choice(en_fonts)
+    a_font, h_font, e_font = pick_dynamic_fonts()
 
     palettes = [
         ("00F5FF", "00FF9D", "4DEEEA"),
@@ -47,8 +37,9 @@ def create_ass(segments: list, timings: list) -> str:
         ("38BDF8", "FDE047", "A7F3D0"),
         ("67E8F9", "FCA5A5", "FDE68A"),
     ]
+    random.shuffle(palettes)
 
-    # BorderStyle=1 with BackColour=&H00000000 ensures zero boxes around text
+    # BorderStyle=1 and BackColour=&H00000000 keep text clean with no boxes
     header = (
         "[Script Info]\n"
         "ScriptType: v4.00+\n"
@@ -63,27 +54,26 @@ def create_ass(segments: list, timings: list) -> str:
 
     with open(ass_path, "w", encoding="utf-8") as f:
         f.write(header)
-        for i, seg in enumerate(segments or []):
-            if i >= len(timings):
+        for idx, seg in enumerate(segments or []):
+            if idx >= len(timings):
                 break
-            t_start = timings[i]["start"]
-            t_end = timings[i]["end"]
-            c_ar, c_hi, c_en = palettes[i % len(palettes)]
+            t0 = timings[idx]["start"]
+            t1 = timings[idx]["end"]
+            c_ar, c_hi, c_en = palettes[idx % len(palettes)]
 
-            ar_txt = _limit_two_words(seg.get("ar", ""))
-            hi_txt = _limit_two_words(seg.get("hi", ""))
-            en_txt = _limit_two_words(seg.get("en", ""))
+            ar_txt = normalize_two_words(seg.get("ar", ""), "")
+            hi_txt = normalize_two_words(seg.get("hi", ""), "")
+            en_txt = normalize_two_words(seg.get("en", ""), "")
 
-            # Position 3 clean lines vertically without any boxes
-            ar_prefix = f"{{\\an5\\pos(540,860)\\fn{a_font}\\fs74\\c&H{c_ar}&}}"
-            hi_prefix = f"{{\\an5\\pos(540,975)\\fn{h_font}\\fs66\\c&H{c_hi}&}}"
-            en_prefix = f"{{\\an5\\pos(540,1085)\\fn{e_font}\\fs56\\c&H{c_en}&}}"
+            ar_tag = f"{{\\an5\\pos(540,860)\\fn{a_font}\\fs74\\c&H{c_ar}&}}"
+            hi_tag = f"{{\\an5\\pos(540,975)\\fn{h_font}\\fs66\\c&H{c_hi}&}}"
+            en_tag = f"{{\\an5\\pos(540,1085)\\fn{e_font}\\fs56\\c&H{c_en}&}}"
 
-            for line in _typing_lines(ar_txt, t_start, t_end, ar_prefix):
-                f.write(line + "\n")
-            for line in _typing_lines(hi_txt, t_start, t_end, hi_prefix):
-                f.write(line + "\n")
-            for line in _typing_lines(en_txt, t_start, t_end, en_prefix):
-                f.write(line + "\n")
+            for ev in _typing_events(ar_txt, t0, t1, ar_tag):
+                f.write(ev + "\n")
+            for ev in _typing_events(hi_txt, t0, t1, hi_tag):
+                f.write(ev + "\n")
+            for ev in _typing_events(en_txt, t0, t1, en_tag):
+                f.write(ev + "\n")
 
     return str(ass_path)

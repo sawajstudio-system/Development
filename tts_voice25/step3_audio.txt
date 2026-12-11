@@ -1,4 +1,5 @@
 File Name: step3_audio.py
-Purpose: Synthesizes 100% Hindi voiceover audio and computes segment sync timings.
-Work: Uses Edge TTS Hindi voice (hi-IN-MadhurNeural), probes audio length via ffprobe, and maps segment durations.
-Output: Tuple of (audio_path, total_video_duration, segment_timings).
+Folder: tts_voice25
+Purpose: Modular worker file for Sawaj Studio video automation.
+Functions/Exports: _segment_weight, generate_audio
+Policy: Preserves all existing repository files without deletion.
