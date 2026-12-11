@@ -1,70 +1,43 @@
-name: Development CI/CD Pipeline
+name: Delete All Folders and Files
 
 on:
-  push:
-    branches: [ "main", "master" ]
-  pull_request:
-    branches: [ "main", "master" ]
-  workflow_dispatch: # इसे मैन्युअली भी रन किया जा सकता है
+  workflow_dispatch:
+    inputs:
+      confirm_delete:
+        description: 'Type DELETE to confirm removing all files and folders'
+        required: true
+        type: string
+
+permissions:
+  contents: write
 
 jobs:
-  build-and-deploy:
+  delete-all:
     runs-on: ubuntu-latest
-
+    if: ${{ inputs.confirm_delete == 'DELETE' }}
     steps:
-    # 1. कोड को चेकआउट करना
-    - name: Checkout Repository
-      uses: actions/checkout@v4
+      - name: Checkout repository using TOKEN_GITHUB
+        uses: actions/checkout@v4
+        with:
+          repository: sawajstudio-system/Development
+          ref: main
+          token: ${{ secrets.TOKEN_GITHUB }}
+          fetch-depth: 0
 
-    # 2. Node.js सेटअप करना (अगर आपका प्रोजेक्ट Python/PHP में है, तो इसे बदलें)
-    - name: Setup Node.js
-      uses: actions/setup-node@v4
-      with:
-        node-version: '20'
-        cache: 'npm'
+      - name: Configure Git user
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-    # 3. डिपेंडेंसी इंस्टॉल करना
-    - name: Install Dependencies
-      run: npm install
-      # अगर पैकेज-लॉक फाइल है, तो 'npm ci' इस्तेमाल करें
+      - name: Remove all files and folders except this workflow
+        run: |
+          # Keep the running workflow file so GitHub Actions does not lose its definition
+          git rm -r --ignore-unmatch -- . ':!.github/workflows/delete-all-folders.yml'
 
-    # 4. एनवायरनमेंट वेरिएबल्स सेट करना (आपके Secrets से)
-    - name: Set up Environment Variables
-      run: |
-        echo "GEMINI_API_KEY=${{ secrets.GEMINI_API_KEY }}" >> .env
-        echo "CLOUDFLARE_API_TOKEN=${{ secrets.CLOUDFLARE_API_TOKEN }}" >> .env
-        echo "GROQ_API_KEY=${{ secrets.GROQ_API_KEY }}" >> .env
-        echo "TELEGRAM_API_REPORT_TOKEN=${{ secrets.TELEGRAM_API_REPORT_TOKEN }}" >> .env
+          if git diff --cached --quiet; then
+            echo "Nothing to delete."
+            exit 0
+          fi
 
-    # 5. बिल्ड रन करना (अगर आपके प्रोजेक्ट में build स्क्रिप्ट है)
-    - name: Build Project
-      run: npm run build --if-present
-      continue-on-error: false
-
-    # 6. Cloudflare पर डिप्लॉय करना (अगर आप Cloudflare Pages/Workers यूज़ करते हैं)
-    - name: Deploy to Cloudflare
-      uses: cloudflare/wrangler-action@v3
-      with:
-        apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        # अगर आपके पास wrangler.toml है तो यह काम करेगा
-      continue-on-error: true
-
-    # 7. सफल या असफल होने पर Telegram पर अलर्ट भेजना
-    - name: Send Telegram Notification
-      if: always() # यह हमेशा चलेगा, चाहे पिछला स्टेप फेल हो या पास
-      uses: appleboy/telegram-action@master
-      with:
-        to: ${{ secrets.TELEGRAM_API_REPORT_CHAT_ID }}
-        token: ${{ secrets.TELEGRAM_API_REPORT_TOKEN }}
-        message: |
-          🚀 *Development Repo Update*
-          
-          *Repo:* ${{ github.repository }}
-          *Branch:* ${{ github.ref_name }}
-          *Status:* ${{ job.status }}
-          *Commit Message:* ${{ github.event.head_commit.message }}
-          *Author:* ${{ github.actor }}
-          
-          🔗 [View Workflow](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})
-      continue-on-error: true
+          git commit -m "Delete all folders and files via workflow"
+          git push origin main
