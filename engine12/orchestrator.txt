@@ -1,1 +1,4 @@
-File: orchestrator.py - Purpose: Master script that runs steps 1-6 and sends Telegram updates.
+File Name: orchestrator.py
+Purpose: Coordinates the full video pipeline and enforces Telegram step notifications.
+Work: Loads used history, fetches authentic content, builds script/audio/clips/subtitles, renders video, uploads to Google Drive, and stops on Telegram failure.
+Output: Final rendered video and Google Drive link sent to Telegram.

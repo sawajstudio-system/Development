@@ -1,1 +1,4 @@
-File: step4_video.py - Purpose: Downloads 2 (story), 4 (short), or 8 (long) background videos.
+File Name: step4_video.py
+Purpose: Fetches background video clips according to video mode (2 for story, 4 for short, 8 for long).
+Work: Queries Pexels portrait videos with safe fallback clip generation when needed.
+Output: List of local MP4 paths matching the requested clip count.

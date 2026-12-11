@@ -1,1 +1,4 @@
-File: step2_script.py - Purpose: Generates 60-word Hindi script & 2-word segments using AI.
+File Name: step2_script.py
+Purpose: Generates complete Hindi narration and 2-word-per-language display segments from authentic Islamic text.
+Work: Calls configured LLM providers with strict 2-word limits for Arabic, Hindi, and English, with safe fallback.
+Output: Dictionary with hindi_narration and segments list.

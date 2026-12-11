@@ -1,1 +1,4 @@
-File: step3_audio.py - Purpose: Generates full Hindi audio and calculates exact sync timings.
+File Name: step3_audio.py
+Purpose: Synthesizes 100% Hindi voiceover audio and computes segment sync timings.
+Work: Uses Edge TTS Hindi voice (hi-IN-MadhurNeural), probes audio length via ffprobe, and maps segment durations.
+Output: Tuple of (audio_path, total_video_duration, segment_timings).

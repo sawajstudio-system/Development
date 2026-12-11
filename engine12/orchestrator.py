@@ -1,5 +1,7 @@
-import os, subprocess, requests
-from config9.paths3 import TEMP_DIR
+import os
+import requests
+from config9.paths3 import TEMP_DIR, track_used
+from engine12.history_worker6 import load_used_ids, save_used_id
 from islamic_data18.get_hadith_fetching3 import fetch_daily_islamic_content
 from ai_text6.step2_script import get_script
 from tts_voice25.step3_audio import generate_audio
@@ -7,29 +9,52 @@ from stock_media23.step4_video import get_videos
 from engine12.step5_subtitle import create_ass
 from engine12.step6_render import render_video
 from gdrive_upload15.gdrive_upload_worker5 import upload_to_gdrive
-def send_tg(msg):
-    token, chat_id = os.getenv("TELEGRAM_TOKEN"), os.getenv("TELEGRAM_CHAT_ID")
-    if not token or not chat_id: return
-    try: requests.post(f"https://api.telegram.org/bot{token}/sendMessage", json={"chat_id": chat_id, "text": msg, "parse_mode": "HTML"}, timeout=15)
-    except: pass
-def run(mode="story"):
-    send_tg(f"🚀 <b>Video Generation Started ({mode})</b>")
+
+def send_tg(msg: str) -> None:
+    token = (os.getenv("TELEGRAM_TOKEN") or "").strip()
+    chat_id = (os.getenv("TELEGRAM_CHAT_ID") or "").strip()
+    if not token or not chat_id:
+        raise RuntimeError("Telegram credentials missing; halting workflow.")
+    url = f"https://api.telegram.org/bot{token}/sendMessage"
+    resp = requests.post(url, json={"chat_id": chat_id, "text": msg, "parse_mode": "HTML"}, timeout=15)
+    if resp.status_code != 200:
+        raise RuntimeError(f"Telegram send failed ({resp.status_code}): {resp.text}")
+
+def run(mode: str = "story") -> None:
+    track_used("engine12/orchestrator.py")
     TEMP_DIR.mkdir(parents=True, exist_ok=True)
+    send_tg(f"🚀 <b>Sawaj Studio Started</b> | Mode: <b>{mode}</b>")
+
     try:
-        content = fetch_daily_islamic_content(set())
-        send_tg(f"✅ 1/6 Content Fetched: <b>{content.get('reference')}</b>")
+        used_ids = load_used_ids()
+        content = fetch_daily_islamic_content(used_ids)
+        if content.get("id"):
+            save_used_id(content["id"])
+        send_tg(f"✅ <b>1/6 Content Loaded:</b> {content.get('reference', 'Authentic Source')}")
+
         script = get_script(content, mode)
-        send_tg("✅ 2/6 AI Script & Segments Generated.")
-        voice, dur, timings = generate_audio(script.get("segments", []), script.get("hindi_narration", ""))
-        send_tg(f"✅ 3/6 Audio Generated ({int(dur)}s).")
+        send_tg("✅ <b>2/6 Hindi Narration & 2-Word Segments Ready</b>")
+
+        voice_path, total_dur, timings = generate_audio(script.get("segments", []), script.get("hindi_narration", ""))
+        send_tg(f"✅ <b>3/6 Hindi Audio Ready</b> ({int(total_dur)}s)")
+
         vids = get_videos(mode)
-        send_tg("✅ 4/6 Background Videos Downloaded.")
-        ass = create_ass(script.get("segments", []), timings)
-        send_tg("✅ 5/6 Subtitles Created.")
-        final_vid = render_video(vids, voice, ass, dur, mode)
-        send_tg("✅ 6/6 Video Rendered.")
+        send_tg(f"✅ <b>4/6 Background Clips Ready</b> ({len(vids)} clips)")
+
+        ass_path = create_ass(script.get("segments", []), timings)
+        send_tg("✅ <b>5/6 Typing Subtitles Ready</b>")
+
+        final_vid = render_video(vids, voice_path, ass_path, total_dur, mode)
+        send_tg("✅ <b>6/6 Video Rendered</b>")
+
         drive_id = upload_to_gdrive(final_vid, mode)
-        if drive_id: send_tg(f"🎉 <b>SUCCESS!</b>\n<a href='https://drive.google.com/file/d/{drive_id}/view'>Watch Video</a>")
-        else: send_tg("⚠️ Video Rendered, GDrive Upload Failed.")
-    except Exception as e: send_tg(f"❌ <b>Error:</b> {str(e)}")
-if __name__ == "__main__": run(os.getenv("VIDEO_MODE", "story"))
+        if drive_id:
+            send_tg(f"🎉 <b>Uploaded to Google Drive</b>\nhttps://drive.google.com/file/d/{drive_id}/view")
+        else:
+            send_tg("⚠️ <b>Video Rendered</b> (GDrive upload skipped or missing credentials)")
+    except Exception as exc:
+        send_tg(f"❌ <b>Pipeline Failed:</b> {str(exc)}")
+        raise
+
+if __name__ == "__main__":
+    run((os.getenv("VIDEO_MODE") or "story").strip().lower())

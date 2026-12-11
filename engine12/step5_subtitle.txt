@@ -1,1 +1,4 @@
-File: step5_subtitle.py - Purpose: Creates .ass file with typing effect, colors, and 3 languages.
+File Name: step5_subtitle.py
+Purpose: Generates ASS subtitles with 3 languages (2 words each), typing/zoom animation, dynamic fonts/colors, and no boxes.
+Work: Maps each segment timing into progressive word-by-word typing lines for Arabic, Hindi, and English.
+Output: Path to generated dynamic_text.ass subtitle file.

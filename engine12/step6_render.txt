@@ -1,1 +1,4 @@
-File: step6_render.py - Purpose: Combines Intro, Videos, Outro, CTA, BGM, Logo using FFmpeg.
+File Name: step6_render.py
+Purpose: Renders vertical 1080x1920 video with zoomed intro + logo, 2/4/8 background clips, outro, CTA, transparent watermark, and BGM.
+Work: Composes intro/outro/CTA cards with PIL, merges video clips and subtitles via FFmpeg, and mixes Hindi voiceover with soft background music.
+Output: Path to final rendered MP4 video.
