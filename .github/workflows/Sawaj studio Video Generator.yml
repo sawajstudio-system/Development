@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       video_mode:
-        description: "Mode"
+        description: "Select Video Mode (story=2 clips, short=4 clips, long=8 clips)"
         type: choice
         required: true
         default: "story"
@@ -20,21 +20,24 @@ jobs:
     env:
       VIDEO_MODE: ${{ inputs.video_mode }}
       PYTHONPATH: "${{ github.workspace }}"
-      
-      # टेलीग्राम के सभी संभावित नाम (Fallback के साथ)
+
+      # Telegram Secrets (with fallbacks)
       TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_API_REPORT_TOKEN || secrets.TELEGRAM_TOKEN || secrets.BOT_TOKEN || secrets.TG_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_API_REPORT_CHAT_ID || secrets.TELEGRAM_CHAT_ID || secrets.CHAT_ID || secrets.TG_CHAT_ID }}
-      
-      # AI Keys
+
+      # AI & TTS Keys
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
       OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
       NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
       ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
       ELEVENLABS_VOICE_ID: ${{ secrets.ELEVENLABS_VOICE_ID }}
+
+      # Stock Media Keys
       PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
-      
-      # GDrive
+      PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+
+      # Google Drive Secrets
       GDRIVE_CLIENT_ID: ${{ secrets.GDRIVE_CLIENT_ID }}
       GDRIVE_CLIENT_SECRET: ${{ secrets.GDRIVE_CLIENT_SECRET }}
       GDRIVE_REFRESH_TOKEN: ${{ secrets.GDRIVE_REFRESH_TOKEN }}
@@ -51,37 +54,37 @@ jobs:
         with:
           python-version: "3.11"
 
-      # 🚀 कैश्ड सेटअप (जिससे बार-बार डाउनलोड न हो)
-      - name: "🚀 Setup Environment (Cached)"
+      - name: "🚀 Setup Environment (Cached FFmpeg + PIP + Fonts)"
         uses: ./.github/actions/setup-env
 
-      # 📨 टेलीग्राम कनेक्शन टेस्ट (ताकि पहले ही पता चल जाए)
-      - name: "📨 Test Telegram Connection"
+      - name: "📨 Strict Telegram Health Check"
         run: |
           python -c "
           import os, requests
-          token = os.getenv('TELEGRAM_TOKEN')
-          chat_id = os.getenv('TELEGRAM_CHAT_ID')
+          token = (os.getenv('TELEGRAM_TOKEN') or '').strip()
+          chat_id = (os.getenv('TELEGRAM_CHAT_ID') or '').strip()
           if not token or not chat_id:
-              raise Exception('❌ ERROR: Telegram Secrets Missing!')
-          print('Sending Test Message...')
-          r = requests.post(f'https://api.telegram.org/bot{token}/sendMessage', json={'chat_id': chat_id, 'text': '✅ Telegram Connected! Starting Video Generation...'})
+              raise SystemExit('❌ ERROR: Telegram Secrets Missing! Halting workflow.')
+          r = requests.post(
+              f'https://api.telegram.org/bot{token}/sendMessage',
+              json={'chat_id': chat_id, 'text': '✅ Telegram Connected! Starting Sawaj Studio Pipeline...'},
+              timeout=15
+          )
           if r.status_code != 200:
-              raise Exception(f'❌ Telegram API Error: {r.text}')
-          print('✅ Telegram Test Passed!')
+              raise SystemExit(f'❌ Telegram API Error ({r.status_code}): {r.text}')
+          print('✅ Telegram Check Passed!')
           "
 
-      # 🎬 मुख्य वीडियो जनरेटर (बॉस)
-      - name: "🎬 Run Orchestrator"
+      - name: "🎬 Run Video Orchestrator"
         run: |
           python -m engine12.orchestrator
 
-      # 💾 डुप्लीकेट रोकने का डेटा सेव करना
       - name: "💾 Save Anti-Duplicate History"
+        if: success()
         run: |
           if [ -f "engine12/state12.1/used_history1.json" ]; then
             git config user.name "Sawaj Studio Bot"
             git config user.email "bot@users.noreply.github.com"
             git add -f engine12/state12.1/used_history1.json
-            git diff --staged --quiet || (git commit -m "chore: update history" && git push)
+            git diff --staged --quiet || (git commit -m "chore: update anti-duplicate history" && git push)
           fi
