@@ -1,4 +1,4 @@
-name: "🛠️ Project Update (Exact Audio-Text Sync + Screenshot Pill UI + Rich Outro/CTA)"
+name: "🛠️ Project Update (Social Media Hadith Bot + Rich Outro/CTA + Anti-Duplicate)"
 
 on:
   workflow_dispatch:
@@ -7,7 +7,7 @@ permissions:
   contents: write
 
 jobs:
-  update_exact_sync_ui:
+  update_social_bot:
     runs-on: ubuntu-latest
     steps:
       - name: "📥 Checkout Repository"
@@ -18,289 +18,136 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: "📝 Update Script, Exact Sync Audio, Screenshot Pill UI & Rich Outro/CTA"
+      - name: "🤖 Upgrade Pipeline to Automatic Social Media Hadith Bot"
         run: |
-          # 1. AI Script: Complete Hindi Narration broken into exact 2-word synced segments (No cutting)
-          cat << 'EOF' > ai_text6/step2_script.py
-          import json
-          import os
-          import re
-          import time
+          # 1. Authentic Hadith & Quran Fetcher (Never repeats, auto-rotates cleanly if full pool is exhausted)
+          cat << 'EOF' > islamic_data18/get_hadith_fetching3.py
+          import random
           import requests
           from config9.paths3 import track_used
 
-          def _clean_two_words(text: str, fallback: str) -> str:
-              words = [w.strip() for w in re.sub(r"\s+", " ", (text or "")).strip().split() if w.strip()]
-              if len(words) >= 2:
-                  return f"{words[0]} {words[1]}"
-              if len(words) == 1:
-                  fb = [w for w in fallback.split() if w]
-                  return f"{words[0]} {fb[-1] if fb else ''}".strip()
-              return fallback
+          def fetch_daily_islamic_content(used_ids: set | None = None) -> dict:
+              track_used("islamic_data18/get_hadith_fetching3.py")
+              seen = set(used_ids or set())
 
-          def _build_local_segments(en_src: str, ar_src: str, ref: str) -> list:
-              # Fallback if all AI keys fail: splits complete English/Arabic into sequential 2-word chunks
-              ar_words = [w for w in ar_src.split() if w] or ["إِنَّمَا", "الأَعْمَالُ", "بِالنِّيَّاتِ", "وَإِنَّمَا", "لِكُلِّ", "امْرِئٍ", "مَا", "نَوَى"]
-              en_words = [w for w in en_src.split() if w] or ["Actions", "are", "judged", "by", "intentions", "for", "every", "person"]
-              hi_bank = [
-                  "इस हदीस", "का पैग़ाम", "हमें सिखाता", "है कि",
-                  "हर अमल", "का दारोमदार", "इंसान की", "सच्ची नीयत",
-                  "पर होता", "है इसलिए", "अल्लाह के", "रास्ते में",
-                  "नेक नीयत", "के साथ", "अमल करना", "चाहिए ताकि",
-                  "दुनिया और", "आख़िरत में", "कामयाबी हासिल", "हो सके",
-              ]
-              total_chunks = max(6, (len(en_words) + 1) // 2)
-              segs = []
-              for i in range(total_chunks):
-                  a1 = ar_words[(i * 2) % len(ar_words)]
-                  a2 = ar_words[(i * 2 + 1) % len(ar_words)]
-                  e1 = en_words[(i * 2) % len(en_words)]
-                  e2 = en_words[(i * 2 + 1) % len(en_words)]
-                  h_pair = hi_bank[i % len(hi_bank)]
-                  segs.append({"ar": f"{a1} {a2}", "hi": h_pair, "en": f"{e1} {e2}"})
-              return segs
+              # Try up to 30 fresh Quran/Hadith items not in seen
+              for _ in range(30):
+                  if random.choice([True, False]):
+                      ayah_num = random.randint(1, 6236)
+                      item_id = f"quran_{ayah_num}"
+                      if item_id in seen:
+                          continue
+                      try:
+                          url = f"https://api.alquran.cloud/v1/ayah/{ayah_num}/editions/quran-uthmani,en.sahih"
+                          resp = requests.get(url, timeout=15).json()
+                          items = resp.get("data") or []
+                          if len(items) >= 2:
+                              return {
+                                  "id": item_id,
+                                  "arabic": items[0]["text"].strip(),
+                                  "english": items[1]["text"].strip(),
+                                  "reference": f"Surah {items[0]['surah']['englishName']} ({items[0]['surah']['number']}:{items[0]['numberInSurah']})",
+                              }
+                      except Exception:
+                          continue
+                  else:
+                      num = random.randint(1, 42)
+                      item_id = f"nawawi_{num}"
+                      if item_id in seen:
+                          continue
+                      try:
+                          en_url = f"https://cdn.jsdelivr.net/gh/fawazahmed0/hadith-api@1/editions/eng-nawawi/{num}.json"
+                          ar_url = f"https://cdn.jsdelivr.net/gh/fawazahmed0/hadith-api@1/editions/ara-nawawi/{num}.json"
+                          en_data = requests.get(en_url, timeout=15).json()
+                          ar_data = requests.get(ar_url, timeout=15).json()
+                          return {
+                              "id": item_id,
+                              "arabic": ar_data["hadiths"][0]["text"].strip(),
+                              "english": en_data["hadiths"][0]["text"].strip(),
+                              "reference": f"40 Hadith Nawawi #{num}",
+                          }
+                      except Exception:
+                          continue
 
-          def get_script(content: dict, mode: str = "story") -> dict:
-              track_used("ai_text6/step2_script.py")
-              ar_src = (content.get("arabic") or "").strip()
-              en_src = (content.get("english") or "").strip()
-              ref = (content.get("reference") or "Authentic Hadith").strip()
+              # If all candidate IDs were previously used, pick a fresh random ID outside seen if possible
+              for fallback_num in range(1, 43):
+                  fid = f"nawawi_{fallback_num}"
+                  if fid not in seen:
+                      try:
+                          en_url = f"https://cdn.jsdelivr.net/gh/fawazahmed0/hadith-api@1/editions/eng-nawawi/{fallback_num}.json"
+                          ar_url = f"https://cdn.jsdelivr.net/gh/fawazahmed0/hadith-api@1/editions/ara-nawawi/{fallback_num}.json"
+                          en_data = requests.get(en_url, timeout=15).json()
+                          ar_data = requests.get(ar_url, timeout=15).json()
+                          return {
+                              "id": fid,
+                              "arabic": ar_data["hadiths"][0]["text"].strip(),
+                              "english": en_data["hadiths"][0]["text"].strip(),
+                              "reference": f"40 Hadith Nawawi #{fallback_num}",
+                          }
+                      except Exception:
+                          pass
 
+              return {
+                  "id": f"quran_{random.randint(1, 6236)}",
+                  "arabic": "إِنَّ مَعَ الْعُسْرِ يُسْرًا",
+                  "english": "Indeed, with hardship comes ease.",
+                  "reference": "Surah Ash-Sharh (94:6)",
+              }
+          EOF
+
+          # 2. Social Media Caption & Hashtag Generator Worker (1 file = 1 task)
+          cat << 'EOF' > ai_text6/social_caption_worker11.py
+          import os
+          import re
+          import requests
+          from config9.paths3 import TEMP_DIR, track_used
+
+          def generate_social_caption(content: dict, mode: str = "story") -> str:
+              track_used("ai_text6/social_caption_worker11.py")
+              ref = (content or {}).get("reference", "Authentic Hadith")
+              en_txt = (content or {}).get("english", "")
+              ar_txt = (content or {}).get("arabic", "")
+
+              default_tags = "#Hadith #Quran #IslamicReminders #SawajStudio #DailyHadith #HindiIslam #IslamicShorts"
               prompt = (
+                  f"Create a clean, engaging social media caption in Hindi + English for a {mode} video about:\n"
                   f"Reference: {ref}\n"
-                  f"Complete Arabic Text: {ar_src}\n"
-                  f"Complete English Text: {en_src}\n\n"
-                  "Task: Convert the ENTIRE text above into sequential 2-word subtitle segments WITHOUT skipping or cutting ANY part of the Hadith/Ayah.\n"
-                  "Rules:\n"
-                  "1. Every segment MUST have EXACTLY 2 words in 'ar' (Arabic), EXACTLY 2 words in 'hi' (natural spoken Hindi in Devanagari), and EXACTLY 2 words in 'en' (English).\n"
-                  "2. When all 'hi' segments are read in order from first to last, they must form a complete, meaningful Hindi explanation of the entire Hadith/Ayah.\n"
-                  "3. Longer Hadith/Ayah MUST produce more segments so nothing is cut.\n"
-                  "Return ONLY valid JSON:\n"
-                  "{\"segments\": [{\"ar\": \"w1 w2\", \"hi\": \"h1 h2\", \"en\": \"e1 e2\"}]}"
+                  f"English: {en_txt}\n"
+                  f"Arabic: {ar_txt}\n"
+                  "Include 2-3 short lines and 6-8 relevant hashtags at the end. Keep it respectful and concise."
               )
 
-              providers = [
-                  ("gemini", os.getenv("GEMINI_API_KEY", "").strip()),
-                  ("groq", os.getenv("GROQ_API_KEY", "").strip()),
-                  ("openrouter", os.getenv("OPENROUTER_API_KEY", "").strip()),
-              ]
-
-              for prov, key in providers:
+              for env_name, url, model in [
+                  ("GROQ_API_KEY", "https://api.groq.com/openai/v1/chat/completions", "llama-3.3-70b-versatile"),
+                  ("OPENROUTER_API_KEY", "https://openrouter.ai/api/v1/chat/completions", "google/gemini-2.0-flash-001"),
+              ]:
+                  key = (os.getenv(env_name) or "").strip()
                   if not key:
                       continue
                   try:
-                      if prov == "gemini":
-                          url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={key}"
-                          res = requests.post(url, json={"contents": [{"parts": [{"text": prompt}]}]}, timeout=35)
-                      elif prov == "groq":
-                          res = requests.post(
-                              "https://api.groq.com/openai/v1/chat/completions",
-                              headers={"Authorization": f"Bearer {key}"},
-                              json={"model": "llama-3.3-70b-versatile", "messages": [{"role": "user", "content": prompt}]},
-                              timeout=35,
-                          )
-                      else:
-                          res = requests.post(
-                              "https://openrouter.ai/api/v1/chat/completions",
-                              headers={"Authorization": f"Bearer {key}"},
-                              json={"model": "google/gemini-2.0-flash-001", "messages": [{"role": "user", "content": prompt}]},
-                              timeout=35,
-                          )
-                      if res.status_code == 200:
-                          m = re.search(r"\{[\s\S]*\}", res.text)
-                          if m:
-                              parsed = json.loads(m.group(0))
-                              raw_segs = parsed.get("segments") or []
-                              if len(raw_segs) >= 3:
-                                  clean_segs = []
-                                  for s in raw_segs:
-                                      ar_2 = _clean_two_words(s.get("ar", ""), "كلام الله")
-                                      hi_2 = _clean_two_words(s.get("hi", ""), "सच्ची बात")
-                                      en_2 = _clean_two_words(s.get("en", ""), "True guidance")
-                                      clean_segs.append({"ar": ar_2, "hi": hi_2, "en": en_2})
-                                  full_hi = " ".join(x["hi"] for x in clean_segs)
-                                  return {"hindi_narration": full_hi, "segments": clean_segs}
-                  except Exception:
-                      time.sleep(1)
-
-              segs = _build_local_segments(en_src, ar_src, ref)
-              full_hi = " ".join(x["hi"] for x in segs)
-              return {"hindi_narration": full_hi, "segments": segs}
-          EOF
-
-          # 2. Exact Per-Segment Hindi Audio Generator (Jo AI bolega theek usi waqt wahi dikhega)
-          cat << 'EOF' > tts_voice25/step3_audio.py
-          import asyncio
-          import subprocess
-          import edge_tts
-          from config9.paths3 import TEMP_DIR, track_used
-
-          def _probe_dur(path_str: str) -> float:
-              out = subprocess.check_output(
-                  [
-                      "ffprobe", "-v", "error",
-                      "-show_entries", "format=duration",
-                      "-of", "default=noprint_wrappers=1:nokey=1",
-                      path_str,
-                  ],
-                  text=True,
-              ).strip()
-              return max(0.35, float(out))
-
-          async def _synth_all_clips(segments: list, voice: str) -> list:
-              clip_files = []
-              for idx, seg in enumerate(segments):
-                  hi_phrase = (seg.get("hi") or "सच्ची बात").strip()
-                  clip_path = TEMP_DIR / f"seg_voice_{idx:04d}.mp3"
-                  try:
-                      comm = edge_tts.Communicate(text=hi_phrase, voice=voice, rate="+0%")
-                      await comm.save(str(clip_path))
-                  except Exception:
-                      subprocess.run(
-                          ["ffmpeg", "-y", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo", "-t", "1.1", "-q:a", "6", "-acodec", "libmp3lame", str(clip_path)],
-                          check=True,
+                      r = requests.post(
+                          url,
+                          headers={"Authorization": f"Bearer {key}"},
+                          json={"model": model, "messages": [{"role": "user", "content": prompt}]},
+                          timeout=25,
                       )
-                  clip_files.append(str(clip_path))
-              return clip_files
+                      if r.status_code == 200:
+                          txt = (r.json().get("choices") or [{}])[0].get("message", {}).get("content", "").strip()
+                          if txt:
+                              TEMP_DIR.mkdir(parents=True, exist_ok=True)
+                              (TEMP_DIR / "social_caption.txt").write_text(txt, encoding="utf-8")
+                              return txt
+                  except Exception:
+                      pass
 
-          def generate_audio(segments: list, full_narration: str) -> tuple:
-              track_used("tts_voice25/step3_audio.py")
-              segs = segments or [{"ar": "كلام الله", "hi": "सच्ची बात", "en": "True words"}]
-              hindi_voice = "hi-IN-MadhurNeural"
-
-              clip_paths = asyncio.run(_synth_all_clips(segs, hindi_voice))
-
-              timings = []
-              cursor = 3.0  # 3.0s Intro offset
-              concat_list = TEMP_DIR / "voice_concat.txt"
-              with open(concat_list, "w", encoding="utf-8") as cf:
-                  for cp in clip_paths:
-                      dur = _probe_dur(cp)
-                      timings.append({"start": cursor, "end": cursor + dur})
-                      cursor += dur
-                      safe_cp = cp.replace("\\", "/").replace("'", "'\\''")
-                      cf.write(f"file '{safe_cp}'\n")
-
-              out_voice = TEMP_DIR / "voiceover.mp3"
-              subprocess.run(
-                  [
-                      "ffmpeg", "-y", "-f", "concat", "-safe", "0",
-                      "-i", str(concat_list),
-                      "-ar", "44100", "-ac", "2", "-c:a", "libmp3lame", "-b:a", "192k",
-                      str(out_voice),
-                  ],
-                  check=True,
-              )
-              return str(out_voice), cursor, timings
+              clean_en = re.sub(r"\s+", " ", en_txt).strip()
+              caption = f"📖 {ref}\n\n✨ {clean_en}\n\nसही हदीस और क़ुरआन की रोशनी में हर दिन एक नया सबक़।\n\n{default_tags}"
+              TEMP_DIR.mkdir(parents=True, exist_ok=True)
+              (TEMP_DIR / "social_caption.txt").write_text(caption, encoding="utf-8")
+              return caption
           EOF
 
-          # 3. Screenshot-Style Left Glass Pill + Colored Dots + Dynamic Font/Color + 1-by-1 Typing Reveal
-          cat << 'EOF' > engine12/step5_subtitle.py
-          import random
-          from config9.paths3 import TEMP_DIR, track_used
-
-          def _fmt_ass(sec: float) -> str:
-              s = max(0.0, float(sec))
-              h = int(s // 3600)
-              m = int((s % 3600) // 60)
-              r = s % 60
-              return f"{h}:{m:02d}:{r:05.2f}"
-
-          def _two_words(text: str) -> list:
-              return [w.strip() for w in (text or "").replace("\\N", " ").split() if w.strip()][:2]
-
-          def create_ass(segments: list, timings: list) -> str:
-              track_used("engine12/step5_subtitle.py")
-              ass_path = TEMP_DIR / "dynamic_text.ass"
-
-              # Dynamic font selection per video
-              ar_font = random.choice(["Noto Naskh Arabic", "Cairo"])
-              hi_font = random.choice(["Mukta", "Noto Sans Devanagari"])
-              en_font = random.choice(["Oswald", "Montserrat"])
-
-              # Dynamic BGR color sets (Arabic, Hindi, English) + matching dot colors
-              color_themes = [
-                  ("7CFFA0", "9314FF", "00C8FF"),
-                  ("00F5D4", "FF4D94", "FFD166"),
-                  ("64DFDF", "FF5D8F", "F9C74F"),
-                  ("80FFDB", "FF70A6", "FFE66D"),
-              ]
-              random.shuffle(color_themes)
-
-              # Clean typography (BorderStyle=1, zero hard text boxes) + Vector Glass Pill layer below
-              header = (
-                  "[Script Info]\n"
-                  "ScriptType: v4.00+\n"
-                  "PlayResX: 1080\n"
-                  "PlayResY: 1920\n\n"
-                  "[V4+ Styles]\n"
-                  "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
-                  f"Style: Default,{hi_font},54,&H00FFFFFF,&H000000FF,&H000A0A0A,&H00000000,-1,0,0,0,100,100,0,0,1,2,1,4,70,70,100,1\n"
-                  "Style: GlassCard,Arial,20,&H4812141C,&H00000000,&H25FFFFFF,&H00000000,0,0,0,0,100,100,0,0,1,1,0,7,0,0,0,1\n\n"
-                  "[Events]\n"
-                  "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
-              )
-
-              with open(ass_path, "w", encoding="utf-8") as f:
-                  f.write(header)
-                  for idx, seg in enumerate(segments or []):
-                      if idx >= len(timings):
-                          break
-                      t0 = timings[idx]["start"]
-                      t1 = timings[idx]["end"]
-                      dur = max(0.30, t1 - t0)
-                      t_mid = t0 + (dur * 0.48)
-
-                      c_ar, c_hi, c_en = color_themes[idx % len(color_themes)]
-                      ar_w = _two_words(seg.get("ar", ""))
-                      hi_w = _two_words(seg.get("hi", ""))
-                      en_w = _two_words(seg.get("en", ""))
-
-                      s0 = _fmt_ass(t0)
-                      sm = _fmt_ass(t_mid)
-                      s1 = _fmt_ass(t1)
-
-                      # Layer 0: Subtle left-aligned translucent glass pills like screenshot (disappear when segment ends)
-                      pill_defs = [
-                          (940, 380, c_ar),
-                          (1055, 340, c_hi),
-                          (1170, 420, c_en),
-                      ]
-                      for py, pw, dot_col in pill_defs:
-                          # Rounded rectangle pill
-                          pill_draw = (
-                              f"m 18 0 l {pw-18} 0 b {pw-8} 0 {pw} 8 {pw} 18 "
-                              f"l {pw} 62 b {pw} 72 {pw-8} 80 {pw-18} 80 "
-                              f"l 18 80 b 8 80 0 72 0 62 l 0 18 b 0 8 8 0 18 0"
-                          )
-                          f.write(f"Dialogue: 0,{s0},{s1},GlassCard,,0,0,0,,{{\\pos(68,{py})\\p1}}{pill_draw}{{\\p0}}\n")
-                          # Colored status dot inside left side of pill
-                          dot_draw = "m 12 0 b 19 0 24 5 24 12 b 24 19 19 24 12 24 b 5 24 0 19 0 12 b 0 5 5 0 12 0"
-                          f.write(f"Dialogue: 1,{s0},{s1},GlassCard,,0,0,0,,{{\\pos(92,{py+28})\\c&H{dot_col}&\\1a&H00&\\3a&HFF&\\p1}}{dot_draw}{{\\p0}}\n")
-
-                      # Layer 2: Word-by-word typing reveal (Word 1 -> Word 1 + Word 2) with zoom-in, zero missing words
-                      rows = [
-                          (980, ar_font, 60, c_ar, ar_w),
-                          (1095, hi_font, 52, c_hi, hi_w),
-                          (1210, en_font, 46, c_en, en_w),
-                      ]
-                      for ty, fn_name, f_size, col_hex, words in rows:
-                          if not words:
-                              continue
-                          w1 = words[0]
-                          w_full = " ".join(words)
-                          anim1 = "{\\fscx85\\fscy85\\t(0,120,\\fscx104\\fscy104)\\t(120,220,\\fscx100\\fscy100)}"
-                          if len(words) == 1:
-                              f.write(f"Dialogue: 2,{s0},{s1},Default,,0,0,0,,{anim1}{{\\an4\\pos(132,{ty})\\fn{fn_name}\\fs{f_size}\\c&H{col_hex}&}}{w1}\n")
-                          else:
-                              f.write(f"Dialogue: 2,{s0},{sm},Default,,0,0,0,,{anim1}{{\\an4\\pos(132,{ty})\\fn{fn_name}\\fs{f_size}\\c&H{col_hex}&}}{w1}\n")
-                              anim2 = "{\\fscx92\\fscy92\\t(0,120,\\fscx103\\fscy103)\\t(120,220,\\fscx100\\fscy100)}"
-                              f.write(f"Dialogue: 2,{sm},{s1},Default,,0,0,0,,{anim2}{{\\an4\\pos(132,{ty})\\fn{fn_name}\\fs{f_size}\\c&H{col_hex}&}}{w_full}\n")
-
-              return str(ass_path)
-          EOF
-
-          # 4. Rich Dynamic Outro & CTA + Zoomed Intro with Logo + 2/4/8 Videos + Watermark + BGM
+          # 3. Dynamic Outro & CTA Engine (Fresh design, layout, colors, and fonts on every run)
           cat << 'EOF' > engine12/step6_render.py
           import os
           import random
@@ -309,73 +156,175 @@ jobs:
           from PIL import Image, ImageDraw, ImageFilter, ImageFont
           from config9.paths3 import TEMP_DIR, track_used
 
-          def _build_cinematic_card(kind: str, logo_path: str) -> str:
-              themes = [
-                  {"bg": (8, 13, 26), "glow": (0, 215, 255), "accent": (255, 215, 70), "text": (255, 255, 255)},
-                  {"bg": (20, 10, 32), "glow": (255, 75, 155), "accent": (90, 240, 220), "text": (255, 248, 252)},
-                  {"bg": (7, 24, 20), "glow": (50, 255, 165), "accent": (255, 220, 90), "text": (245, 255, 250)},
-                  {"bg": (24, 14, 16), "glow": (255, 175, 50), "accent": (110, 225, 255), "text": (255, 255, 255)},
-                  {"bg": (11, 15, 24), "glow": (130, 110, 255), "accent": (0, 245, 212), "text": (255, 255, 255)},
+          def _build_dynamic_outro(logo_path: str) -> str:
+              layouts = [
+                  {
+                      "bg": (9, 14, 28),
+                      "glow": (0, 210, 255),
+                      "accent": (255, 215, 75),
+                      "text": (255, 255, 255),
+                      "hi": random.choice(["जज़ाकल्लाह ख़ैर", "अल्लाह आपको बरकत दे", "नेक अमल जारी रखें"]),
+                      "en": random.choice(["JAZAKALLAH KHAIR", "MAY ALLAH BLESS YOU", "KEEP GROWING IN FAITH"]),
+                      "style": "double_ring",
+                  },
+                  {
+                      "bg": (22, 11, 34),
+                      "glow": (255, 70, 150),
+                      "accent": (90, 245, 220),
+                      "text": (255, 248, 252),
+                      "hi": random.choice(["दुआओं में याद रखें", "हक़ और सब्र के साथ", "रोज़ाना नया पैग़ाम"]),
+                      "en": random.choice(["REMEMBER IN DUA", "TRUTH & PATIENCE", "DAILY WISDOM"]),
+                      "style": "corner_frame",
+                  },
+                  {
+                      "bg": (7, 25, 20),
+                      "glow": (55, 255, 170),
+                      "accent": (255, 220, 95),
+                      "text": (245, 255, 250),
+                      "hi": random.choice(["अल्लाह हिदायत और नूर दे", "सच्चाई की राह पर चलें", "ख़ैर फैलाते रहें"]),
+                      "en": random.choice(["GUIDANCE & LIGHT", "PATH OF TRUTH", "SHARE THE KHAIR"]),
+                      "style": "center_arc",
+                  },
               ]
-              th = random.choice(themes)
+              cfg = random.choice(layouts)
               font_en = random.choice(["fonts/Montserrat-Bold.ttf", "fonts/Oswald-Bold.ttf", "fonts/Cairo-Bold.ttf"])
               font_hi = random.choice(["fonts/NotoSansDevanagari-Bold.ttf", "fonts/Mukta-Bold.ttf"])
 
-              img = Image.new("RGBA", (1080, 1920), th["bg"] + (255,))
-              glow = Image.new("RGBA", (1080, 1920), (0, 0, 0, 0))
-              gd = ImageDraw.Draw(glow)
-              gd.ellipse([120, 520, 960, 1360], fill=th["glow"] + (65,))
-              gd.ellipse([260, 720, 820, 1280], fill=th["accent"] + (35,))
-              glow = glow.filter(ImageFilter.GaussianBlur(130))
-              img = Image.alpha_composite(img, glow)
+              img = Image.new("RGBA", (1080, 1920), cfg["bg"] + (255,))
+              glow_layer = Image.new("RGBA", (1080, 1920), (0, 0, 0, 0))
+              gd = ImageDraw.Draw(glow_layer)
+              gx = random.choice([340, 540, 740])
+              gy = random.choice([780, 960, 1120])
+              gd.ellipse([gx - 420, gy - 420, gx + 420, gy + 420], fill=cfg["glow"] + (70,))
+              glow_layer = glow_layer.filter(ImageFilter.GaussianBlur(135))
+              img = Image.alpha_composite(img, glow_layer)
+
+              draw = ImageDraw.Draw(img)
+              if cfg["style"] == "double_ring":
+                  draw.ellipse([150, 570, 930, 1350], outline=cfg["accent"] + (160,), width=5)
+                  draw.ellipse([180, 600, 900, 1320], outline=cfg["glow"] + (110,), width=2)
+              elif cfg["style"] == "corner_frame":
+                  draw.rounded_rectangle([90, 540, 990, 1380], radius=48, outline=cfg["accent"] + (180,), width=4)
+              else:
+                  draw.arc([160, 580, 920, 1340], start=20, end=340, fill=cfg["accent"] + (200,), width=6)
+
+              try:
+                  f_hi = ImageFont.truetype(font_hi, 58)
+                  f_en = ImageFont.truetype(font_en, 74)
+                  f_brand = ImageFont.truetype(font_en, 40)
+              except Exception:
+                  f_hi = f_en = f_brand = ImageFont.load_default()
+
+              if logo_path and os.path.exists(logo_path):
+                  try:
+                      lg = Image.open(logo_path).convert("RGBA")
+                      lg.thumbnail((185, 185))
+                      img.alpha_composite(lg, ((1080 - lg.width) // 2, 645))
+                  except Exception:
+                      pass
+
+              draw.text((540, 910), cfg["hi"], font=f_hi, fill=cfg["accent"], anchor="mm")
+              draw.text((540, 1025), cfg["en"], font=f_en, fill=cfg["text"], anchor="mm")
+              draw.text((540, 1145), "SAWAJ STUDIO • AUTOMATIC HADITH BOT", font=f_brand, fill=(210, 220, 235), anchor="mm")
+
+              out_p = TEMP_DIR / f"outro_{random.randint(1000, 9999)}.png"
+              img.convert("RGB").save(out_p, quality=95)
+              return str(out_p)
+
+          def _build_dynamic_cta(logo_path: str) -> str:
+              cta_presets = [
+                  {
+                      "bg": (12, 16, 30),
+                      "glow": (255, 195, 45),
+                      "btn": (255, 195, 45),
+                      "btn_txt": (15, 18, 28),
+                      "top_hi": "इस हदीस को आगे शेयर करें",
+                      "cta_txt": random.choice(["SUBSCRIBE • LIKE • SHARE", "FOLLOW FOR DAILY HADITH", "JOIN THE KHAIR JOURNEY"]),
+                  },
+                  {
+                      "bg": (24, 12, 34),
+                      "glow": (0, 225, 255),
+                      "btn": (0, 225, 255),
+                      "btn_txt": (10, 15, 25),
+                      "top_hi": "रोज़ाना सही हदीस और क़ुरआन",
+                      "cta_txt": random.choice(["SUBSCRIBE NOW", "SHARE WITH LOVED ONES", "STAY CONNECTED"]),
+                  },
+                  {
+                      "bg": (8, 24, 22),
+                      "glow": (255, 95, 155),
+                      "btn": (255, 95, 155),
+                      "btn_txt": (255, 255, 255),
+                      "top_hi": "सवाब की नीयत से पहुँचाएँ",
+                      "cta_txt": random.choice(["LIKE & SUBSCRIBE", "SHARE THE MESSAGE", "DAILY ISLAMIC BOT"]),
+                  },
+              ]
+              preset = random.choice(cta_presets)
+              font_en = random.choice(["fonts/Montserrat-Bold.ttf", "fonts/Oswald-Bold.ttf", "fonts/Cairo-Bold.ttf"])
+              font_hi = random.choice(["fonts/NotoSansDevanagari-Bold.ttf", "fonts/Mukta-Bold.ttf"])
+
+              img = Image.new("RGBA", (1080, 1920), preset["bg"] + (255,))
+              glow_l = Image.new("RGBA", (1080, 1920), (0, 0, 0, 0))
+              gd = ImageDraw.Draw(glow_l)
+              gd.ellipse([160, 580, 920, 1340], fill=preset["glow"] + (65,))
+              glow_l = glow_l.filter(ImageFilter.GaussianBlur(130))
+              img = Image.alpha_composite(img, glow_l)
 
               draw = ImageDraw.Draw(img)
               try:
-                  f_title = ImageFont.truetype(font_en, 84)
-                  f_sub_hi = ImageFont.truetype(font_hi, 52)
-                  f_sub_en = ImageFont.truetype(font_en, 40)
+                  f_hi = ImageFont.truetype(font_hi, 54)
+                  f_btn = ImageFont.truetype(font_en, 46)
+                  f_sub = ImageFont.truetype(font_en, 38)
               except Exception:
-                  f_title = f_sub_hi = f_sub_en = ImageFont.load_default()
+                  f_hi = f_btn = f_sub = ImageFont.load_default()
 
-              if kind == "intro":
-                  if logo_path and os.path.exists(logo_path):
-                      try:
-                          lg = Image.open(logo_path).convert("RGBA")
-                          lg.thumbnail((270, 270))
-                          img.alpha_composite(lg, ((1080 - lg.width) // 2, 520))
-                      except Exception:
-                          pass
-                  draw.text((540, 890), "SAWAJ STUDIO", font=f_title, fill=th["text"], anchor="mm")
-                  draw.text((540, 1005), random.choice(["सही हदीस और क़ुरआन", "Daily Islamic Wisdom"]), font=f_sub_hi, fill=th["accent"], anchor="mm")
+              draw.rounded_rectangle([120, 700, 960, 1220], radius=44, fill=(14, 18, 28, 220), outline=preset["glow"] + (220,), width=4)
+              draw.text((540, 815), preset["top_hi"], font=f_hi, fill=(255, 255, 255), anchor="mm")
+              draw.rounded_rectangle([185, 905, 895, 1025], radius=30, fill=preset["btn"] + (255,))
+              draw.text((540, 965), preset["cta_txt"], font=f_btn, fill=preset["btn_txt"], anchor="mm")
+              draw.text((540, 1125), "@SawajStudio", font=f_sub, fill=preset["glow"], anchor="mm")
 
-              elif kind == "outro":
-                  ring_r = random.choice([340, 380, 410])
-                  draw.ellipse([540 - ring_r, 960 - ring_r, 540 + ring_r, 960 + ring_r], outline=th["accent"] + (140,), width=5)
-                  draw.ellipse([540 - ring_r + 22, 960 - ring_r + 22, 540 + ring_r - 22, 960 + ring_r - 22], outline=th["glow"] + (90,), width=2)
-                  if logo_path and os.path.exists(logo_path):
-                      try:
-                          lg = Image.open(logo_path).convert("RGBA")
-                          lg.thumbnail((170, 170))
-                          img.alpha_composite(lg, ((1080 - lg.width) // 2, 650))
-                      except Exception:
-                          pass
-                  outro_hi = random.choice(["जज़ाकल्लाह ख़ैर", "अल्लाह हमें अमल की तौफ़ीक़ दे", "दुआओं में याद रखें"])
-                  outro_en = random.choice(["JazakAllah Khair", "May Allah Bless You", "Peace & Guidance"])
-                  draw.text((540, 910), outro_hi, font=f_sub_hi, fill=th["accent"], anchor="mm")
-                  draw.text((540, 1020), outro_en, font=f_title, fill=th["text"], anchor="mm")
-                  draw.text((540, 1130), "SAWAJ STUDIO", font=f_sub_en, fill=(210, 220, 235), anchor="mm")
+              out_p = TEMP_DIR / f"cta_{random.randint(1000, 9999)}.png"
+              img.convert("RGB").save(out_p, quality=95)
+              return str(out_p)
 
-              else:
-                  # Rich CTA Card
-                  draw.rounded_rectangle([130, 740, 950, 1180], radius=42, fill=(15, 20, 35, 210), outline=th["accent"] + (220,), width=5)
-                  cta_top = random.choice(["सवाब की नीयत से शेयर करें", "रोज़ाना सही हदीस सुनें", "इस पैग़ाम को आगे पहुँचाएँ"])
-                  cta_btn = random.choice(["SUBSCRIBE & SHARE", "FOLLOW @SAWAJSTUDIO", "LIKE • SHARE • SUBSCRIBE"])
-                  draw.text((540, 845), cta_top, font=f_sub_hi, fill=th["text"], anchor="mm")
-                  draw.rounded_rectangle([200, 930, 880, 1045], radius=28, fill=th["accent"] + (255,))
-                  draw.text((540, 987), cta_btn, font=f_sub_en, fill=(12, 16, 28), anchor="mm")
-                  draw.text((540, 1115), "@SawajStudio", font=f_sub_en, fill=th["glow"], anchor="mm")
+          def _build_dynamic_intro(logo_path: str) -> str:
+              intro_presets = [
+                  {"bg": (9, 14, 28), "glow": (0, 215, 255), "accent": (255, 215, 75), "tag": "AUTHENTIC HADITH & QURAN"},
+                  {"bg": (22, 11, 34), "glow": (255, 80, 160), "accent": (90, 245, 220), "tag": "DAILY SPIRITUAL WISDOM"},
+                  {"bg": (7, 25, 20), "glow": (55, 255, 170), "accent": (255, 220, 95), "tag": "PURE ISLAMIC GUIDANCE"},
+              ]
+              p = random.choice(intro_presets)
+              font_en = random.choice(["fonts/Montserrat-Bold.ttf", "fonts/Oswald-Bold.ttf", "fonts/Cairo-Bold.ttf"])
+              font_hi = random.choice(["fonts/NotoSansDevanagari-Bold.ttf", "fonts/Mukta-Bold.ttf"])
 
-              out_p = TEMP_DIR / f"{kind}_{random.randint(1000, 9999)}.png"
+              img = Image.new("RGBA", (1080, 1920), p["bg"] + (255,))
+              glow_l = Image.new("RGBA", (1080, 1920), (0, 0, 0, 0))
+              gd = ImageDraw.Draw(glow_l)
+              gd.ellipse([140, 540, 940, 1340], fill=p["glow"] + (70,))
+              glow_l = glow_l.filter(ImageFilter.GaussianBlur(130))
+              img = Image.alpha_composite(img, glow_l)
+
+              draw = ImageDraw.Draw(img)
+              try:
+                  f_big = ImageFont.truetype(font_en, 84)
+                  f_hi = ImageFont.truetype(font_hi, 52)
+                  f_en = ImageFont.truetype(font_en, 38)
+              except Exception:
+                  f_big = f_hi = f_en = ImageFont.load_default()
+
+              if logo_path and os.path.exists(logo_path):
+                  try:
+                      lg = Image.open(logo_path).convert("RGBA")
+                      lg.thumbnail((270, 270))
+                      img.alpha_composite(lg, ((1080 - lg.width) // 2, 520))
+                  except Exception:
+                      pass
+
+              draw.text((540, 895), "SAWAJ STUDIO", font=f_big, fill=(255, 255, 255), anchor="mm")
+              draw.text((540, 1005), "असली हदीस • पाक पैग़ाम", font=f_hi, fill=p["accent"], anchor="mm")
+              draw.text((540, 1110), p["tag"], font=f_en, fill=p["glow"], anchor="mm")
+
+              out_p = TEMP_DIR / f"intro_{random.randint(1000, 9999)}.png"
               img.convert("RGB").save(out_p, quality=95)
               return str(out_p)
 
@@ -397,9 +346,9 @@ jobs:
 
               logo_path = "logo19/logo_transparent.png" if os.path.exists("logo19/logo_transparent.png") else ("logo19/logo.png" if os.path.exists("logo19/logo.png") else "")
 
-              intro_img = _build_cinematic_card("intro", logo_path)
-              outro_img = _build_cinematic_card("outro", logo_path)
-              cta_img = _build_cinematic_card("cta", logo_path)
+              intro_img = _build_dynamic_intro(logo_path)
+              outro_img = _build_dynamic_outro(logo_path)
+              cta_img = _build_dynamic_cta(logo_path)
 
               bgm_path = TEMP_DIR / "bgm.mp3"
               has_bgm = False
@@ -452,8 +401,8 @@ jobs:
 
               outro_in = 1 + len(clips)
               cta_in = 2 + len(clips)
-              filters.append(f"[{outro_in}:v]scale=1080:1920,zoompan=z='min(zoom+0.001,1.2)':d=90:s=1080x1920:fps=30,setsar=1,fade=t=in:st=0:d=0.5,fade=t=out:st=2.5:d=0.5[v_outro]")
-              filters.append(f"[{cta_in}:v]scale=1080:1920,zoompan=z='min(zoom+0.001,1.2)':d=90:s=1080x1920:fps=30,setsar=1,fade=t=in:st=0:d=0.5[v_cta]")
+              filters.append(f"[{outro_in}:v]scale=1080:1920,zoompan=z='min(zoom+0.0012,1.25)':d=90:s=1080x1920:fps=30,setsar=1,fade=t=in:st=0:d=0.5,fade=t=out:st=2.5:d=0.5[v_outro]")
+              filters.append(f"[{cta_in}:v]scale=1080:1920,zoompan=z='min(zoom+0.0012,1.25)':d=90:s=1080x1920:fps=30,setsar=1,fade=t=in:st=0:d=0.5[v_cta]")
               concat_chain += "[v_outro][v_cta]"
 
               total_v_parts = 1 + len(clips) + 2
@@ -495,7 +444,74 @@ jobs:
               return str(final_out)
           EOF
 
-      - name: "📄 Update Matching .txt Files"
+          # 4. Orchestrator with Automatic Social Media Hadith + Caption Delivery
+          cat << 'EOF' > engine12/orchestrator.py
+          import os
+          import requests
+          from config9.paths3 import TEMP_DIR, track_used
+          from engine12.history_worker6 import load_used_ids, save_used_id
+          from islamic_data18.get_hadith_fetching3 import fetch_daily_islamic_content
+          from ai_text6.step2_script import get_script
+          from ai_text6.social_caption_worker11 import generate_social_caption
+          from tts_voice25.step3_audio import generate_audio
+          from stock_media23.step4_video import get_videos
+          from engine12.step5_subtitle import create_ass
+          from engine12.step6_render import render_video
+          from gdrive_upload15.gdrive_upload_worker5 import upload_to_gdrive
+
+          def send_tg(msg: str) -> None:
+              token = (os.getenv("TELEGRAM_TOKEN") or "").strip()
+              chat_id = (os.getenv("TELEGRAM_CHAT_ID") or "").strip()
+              if not token or not chat_id:
+                  raise RuntimeError("Telegram credentials missing; halting workflow.")
+              url = f"https://api.telegram.org/bot{token}/sendMessage"
+              resp = requests.post(url, json={"chat_id": chat_id, "text": msg, "parse_mode": "HTML"}, timeout=15)
+              if resp.status_code != 200:
+                  raise RuntimeError(f"Telegram send failed ({resp.status_code}): {resp.text}")
+
+          def run(mode: str = "story") -> None:
+              track_used("engine12/orchestrator.py")
+              TEMP_DIR.mkdir(parents=True, exist_ok=True)
+              send_tg(f"🤖 <b>Sawaj Hadith Bot Started</b> | Mode: <b>{mode}</b>")
+
+              try:
+                  used_ids = load_used_ids()
+                  content = fetch_daily_islamic_content(used_ids)
+                  if content.get("id"):
+                      save_used_id(content["id"])
+                  send_tg(f"✅ <b>1/6 New Authentic Content:</b> {content.get('reference', 'Islamic Source')} (<code>{content.get('id')}</code>)")
+
+                  script = get_script(content, mode)
+                  caption = generate_social_caption(content, mode)
+                  send_tg("✅ <b>2/6 Script + Social Media Caption Ready</b>")
+
+                  voice_path, total_dur, timings = generate_audio(script.get("segments", []), script.get("hindi_narration", ""))
+                  send_tg(f"✅ <b>3/6 100% Hindi Audio Sync Ready</b> ({int(total_dur)}s)")
+
+                  vids = get_videos(mode)
+                  send_tg(f"✅ <b>4/6 Background Clips Ready</b> ({len(vids)} clips)")
+
+                  ass_path = create_ass(script.get("segments", []), timings)
+                  send_tg("✅ <b>5/6 Typing Subtitles Ready</b>")
+
+                  final_vid = render_video(vids, voice_path, ass_path, total_dur, mode)
+                  send_tg("✅ <b>6/6 Video Rendered (Intro, Outro & CTA Ready)</b>")
+
+                  drive_id = upload_to_gdrive(final_vid, mode)
+                  if drive_id:
+                      drive_link = f"https://drive.google.com/file/d/{drive_id}/view"
+                      send_tg(f"🎉 <b>Video Ready & Uploaded!</b>\n<a href='{drive_link}'>Watch Video on Google Drive</a>\n\n📱 <b>Social Caption:</b>\n{caption}")
+                  else:
+                      send_tg(f"⚠️ <b>Video Rendered</b> (GDrive skipped/missing)\n\n📱 <b>Social Caption:</b>\n{caption}")
+              except Exception as exc:
+                  send_tg(f"❌ <b>Bot Error:</b> {str(exc)}")
+                  raise
+
+          if __name__ == "__main__":
+              run((os.getenv("VIDEO_MODE") or "story").strip().lower())
+          EOF
+
+      - name: "📄 Refresh .txt Documentation for All .py Files"
         run: |
           python -c '
           import ast
@@ -514,16 +530,16 @@ jobs:
               txt_file.write_text(
                   f"File Name: {py_file.name}\n"
                   f"Folder: {py_file.parent.as_posix()}\n"
-                  f"Purpose: Single-responsibility worker for Sawaj Studio video automation.\n"
+                  f"Purpose: Single-task worker module for Sawaj Studio automatic Hadith video bot.\n"
                   f"Functions/Exports: {fn_desc}\n"
-                  f"Note: Maintained automatically without deleting any repository files.\n",
+                  f"Note: Preserves all existing repository files without deletion.\n",
                   encoding="utf-8",
               )
           '
 
-      - name: "💾 Commit Updates"
+      - name: "💾 Commit Bot & Outro/CTA Upgrade"
         run: |
           git config user.name "Sawaj Studio Bot"
           git config user.email "bot@users.noreply.github.com"
           git add -A
-          git diff --staged --quiet || (git commit -m "feat: exact per-segment audio sync, screenshot glass-pill UI, dynamic outro/CTA" && git push)
+          git diff --staged --quiet || (git commit -m "feat(bot): auto social media hadith generator, zero-duplicate history, dynamic outro & CTA" && git push)
