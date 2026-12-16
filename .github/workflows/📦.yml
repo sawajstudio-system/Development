@@ -1,0 +1,406 @@
+name: "txt📦zip"
+
+on:
+  workflow_dispatch:
+    inputs:
+      export_mode:
+        description: "What to export?"
+        type: choice
+        required: true
+        default: "TXT_Only"
+        options:
+          - "TXT_and_ZIP"
+          - "TXT_Only"
+          - "ZIP_Only"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: "development-txt-zip-export-${{ github.ref }}"
+  cancel-in-progress: false
+
+jobs:
+  export_txt_zip:
+    name: "📦📄 Export Development Files (TXT + ZIP)"
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      OWNER: ${{ github.repository_owner }}
+      GH_TOKEN: ${{ secrets.TOKEN_GITHUB }}
+      TOKEN_GITHUB: ${{ secrets.TOKEN_GITHUB }}
+      TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_API_REPORT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_API_REPORT_CHAT_ID }}
+      EXPORT_MODE: ${{ inputs.export_mode }}
+      REPO_NAME: "Development"
+
+    steps:
+      - name: "⚙️ Setup Environment"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          if [[ -z "${TOKEN_GITHUB:-}" ]]; then
+            echo "::error::TOKEN_GITHUB secret is missing."
+            exit 1
+          fi
+
+          missing_pkgs=()
+          for pkg in git git-lfs zip curl python3; do
+            if ! command -v "$pkg" >/dev/null 2>&1; then
+              missing_pkgs+=("$pkg")
+            fi
+          done
+
+          if ((${#missing_pkgs[@]} > 0)); then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends "${missing_pkgs[@]}" >/dev/null
+          fi
+
+          git lfs install --skip-repo >/dev/null 2>&1 || true
+
+          mkdir -p "$GITHUB_WORKSPACE/export_bundle"
+
+      - name: "📄 Export Development Repository into Combined TXT"
+        if: ${{ inputs.export_mode == 'TXT_and_ZIP' || inputs.export_mode == 'TXT_Only' }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          TXT_DIR="$GITHUB_WORKSPACE/export_bundle/txt"
+          STAGED_REPO_DIR="$RUNNER_TEMP/development_txt_repo"
+          mkdir -p "$TXT_DIR"
+          rm -rf "$STAGED_REPO_DIR"
+          mkdir -p "$STAGED_REPO_DIR"
+
+          out_prefix="$TXT_DIR/${REPO_NAME}_ALL_FILES"
+          AUTH_B64="$(printf 'x-access-token:%s' "$TOKEN_GITHUB" | base64 -w 0)"
+          trap 'unset AUTH_B64 || true' EXIT
+
+          source_dir="$STAGED_REPO_DIR/$REPO_NAME"
+          git -c "http.extraheader=AUTHORIZATION: basic $AUTH_B64" \
+            clone --depth 1 --single-branch --recurse-submodules \
+            "https://github.com/${OWNER}/${REPO_NAME}.git" "$source_dir"
+          git -C "$source_dir" lfs pull || echo "::warning::Git LFS download incomplete for $REPO_NAME"
+          unset AUTH_B64
+
+          echo "::group::Write Combined TXT for $REPO_NAME"
+          python3 - "$STAGED_REPO_DIR" "$out_prefix" "$REPO_NAME" <<'PY'
+          import os
+          import sys
+          import hashlib
+          from pathlib import Path
+
+          staged_root = Path(sys.argv[1])
+          out_prefix = Path(sys.argv[2])
+          repo_name = sys.argv[3]
+
+          # 45 MB safe limit per part (Telegram bot limit is 50 MB)
+          MAX_PART_BYTES = 45 * 1024 * 1024
+          MAX_CHUNK_BYTES = MAX_PART_BYTES - 4096
+
+          BINARY_EXTENSIONS = {
+              ".ttf", ".otf", ".woff", ".woff2", ".eot",
+              ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".bmp", ".tiff", ".psd",
+              ".mp3", ".wav", ".ogg", ".m4a", ".aac", ".flac",
+              ".mp4", ".mkv", ".mov", ".avi", ".webm",
+              ".zip", ".tar", ".gz", ".7z", ".rar",
+              ".pdf", ".exe", ".dll", ".so", ".bin", ".pyc", ".db", ".sqlite", ".sqlite3"
+          }
+
+          def decode_text_smart(raw: bytes, ext: str):
+              if ext in BINARY_EXTENSIONS or b"\x00" in raw:
+                  return None, None
+              for enc in ("utf-8-sig", "utf-8", "cp1252", "latin-1"):
+                  try:
+                      return raw.decode(enc), enc
+                  except UnicodeDecodeError:
+                      continue
+              return None, None
+
+          entries = []
+          repo_root = staged_root / repo_name
+          if repo_root.exists():
+              repo_files = []
+              for current, dirs, names in os.walk(repo_root, followlinks=False):
+                  dirs[:] = sorted(d for d in dirs if d != ".git")
+                  for name in sorted(names):
+                      if name == ".git":
+                          continue
+                      repo_files.append(Path(current) / name)
+              repo_files.sort(key=lambda p: p.relative_to(repo_root).as_posix())
+              for p in repo_files:
+                  entries.append((repo_name, repo_root, p))
+
+          toc_lines = ["REPOSITORY FILE INDEX (COMPLETE LIST):"]
+          for idx, (repo, repo_root, p) in enumerate(entries, 1):
+              rel = p.relative_to(repo_root).as_posix()
+              size = 0 if p.is_symlink() or not p.exists() else p.stat().st_size
+              toc_lines.append(f"  {idx:04d}. [{repo}] {rel} ({size} bytes)")
+          toc_text = "\n".join(toc_lines) + "\n" + ("=" * 88) + "\n"
+
+          class SequentialPartWriter:
+              def __init__(self, prefix: Path, repo_label: str, total_files: int, index_block: str):
+                  self.prefix = prefix
+                  self.repo_label = repo_label
+                  self.total_files = total_files
+                  self.index_block = index_block
+                  self.part_num = 1
+                  self.current_bytes = 0
+                  self.fh = None
+                  self.created_parts = []
+                  self._open_part(1)
+
+              def _open_part(self, num: int):
+                  path = Path(f"{self.prefix}_part{num}.txt")
+                  fh = path.open("w", encoding="utf-8", newline="")
+                  header = (
+                      "REPOSITORY TXT EXPORT\n"
+                      + "=" * 88 + "\n"
+                      + f"Repository: {self.repo_label}\n"
+                      + f"Part: {num}\n"
+                      + f"Total files in repository: {self.total_files}\n"
+                      + "=" * 88 + "\n"
+                  )
+                  if num == 1:
+                      header += self.index_block
+                  else:
+                      header += "[CONTINUED FROM PREVIOUS PART]\n" + ("=" * 88) + "\n"
+                  fh.write(header)
+                  self.fh = fh
+                  self.part_num = num
+                  self.current_bytes = len(header.encode("utf-8"))
+                  self.created_parts.append(path)
+
+              def _rotate_part(self):
+                  self._close_current(is_last=False)
+                  self._open_part(self.part_num + 1)
+
+              def write_text(self, text: str):
+                  for line in text.splitlines(keepends=True):
+                      line_bytes = line.encode("utf-8")
+                      if len(line_bytes) >= MAX_PART_BYTES:
+                          for start in range(0, len(line_bytes), MAX_CHUNK_BYTES):
+                              piece = line_bytes[start:start + MAX_CHUNK_BYTES].decode("utf-8", errors="replace")
+                              piece_bytes = len(piece.encode("utf-8"))
+                              if self.current_bytes > 0 and (self.current_bytes + piece_bytes > MAX_PART_BYTES):
+                                  self._rotate_part()
+                              self.fh.write(piece)
+                              self.current_bytes += piece_bytes
+                      else:
+                          if self.current_bytes > 0 and (self.current_bytes + len(line_bytes) > MAX_PART_BYTES):
+                              self._rotate_part()
+                          self.fh.write(line)
+                          self.current_bytes += len(line_bytes)
+
+              def _close_current(self, is_last: bool):
+                  if self.fh is not None and not self.fh.closed:
+                      footer = (
+                          "\n" + "=" * 88 + "\n"
+                          + ("ALL FILES EXPORT COMPLETED (100% COMPLETE)\n" if is_last else "PART FULL - CONTINUING IN NEXT PART\n")
+                      )
+                      self.fh.write(footer)
+                      self.fh.close()
+
+              def close_all(self):
+                  self._close_current(is_last=True)
+
+          writer = SequentialPartWriter(out_prefix, repo_name, len(entries), toc_text)
+
+          try:
+              for index, (repo, repo_root, path) in enumerate(entries, 1):
+                  relative = path.relative_to(repo_root).as_posix()
+                  folder_path = path.parent.relative_to(repo_root).as_posix()
+                  if folder_path == ".":
+                      folder_path = "(root)"
+                  file_name = path.name
+                  ext = path.suffix.lower() if path.suffix else "(none)"
+
+                  block_header = (
+                      "\n" + "=" * 88 + "\n"
+                      + f"FILE #{index} OF {len(entries)}\n"
+                      + f"REPOSITORY: {repo}\n"
+                      + f"FOLDER: {folder_path}\n"
+                      + f"FILE NAME: {file_name}\n"
+                      + f"FULL PATH: {relative}\n"
+                      + f"EXTENSION: {ext}\n"
+                      + "=" * 88 + "\n"
+                  )
+
+                  try:
+                      if path.is_symlink():
+                          body = f"TYPE: SYMLINK\nTARGET: {os.readlink(path)}\n"
+                      else:
+                          data = path.read_bytes()
+                          meta = (
+                              f"SIZE: {len(data)} bytes\n"
+                              f"SHA256: {hashlib.sha256(data).hexdigest()}\n"
+                          )
+                          decoded, enc_used = decode_text_smart(data, ext)
+                          if decoded is not None:
+                              status_note = "EMPTY FILE (0 BYTES)" if len(data) == 0 else "TEXT / CODE"
+                              body = (
+                                  meta
+                                  + f"ENCODING: {enc_used}\n"
+                                  + f"TYPE: {status_note}\n"
+                                  + "----- CODE / CONTENT START -----\n"
+                                  + decoded
+                              )
+                              if decoded and not decoded.endswith("\n"):
+                                  body += "\n"
+                              body += "----- CODE / CONTENT END -----\n"
+                          else:
+                              body = (
+                                  meta
+                                  + "TYPE: BINARY / ASSET FILE (Full file included in ZIP)\n"
+                              )
+                  except Exception as exc:
+                      body = f"READ ERROR: {type(exc).__name__}: {exc}\n"
+
+                  full_entry = block_header + body
+                  entry_bytes = len(full_entry.encode("utf-8"))
+
+                  if writer.current_bytes > 0 and (writer.current_bytes + entry_bytes > MAX_PART_BYTES) and (entry_bytes < MAX_PART_BYTES):
+                      writer._rotate_part()
+
+                  writer.write_text(full_entry)
+          finally:
+              writer.close_all()
+
+          print(f"PARTS_COUNT={len(writer.created_parts)}")
+          print(f"FILES_COUNT={len(entries)}")
+          PY
+
+          rm -rf "$STAGED_REPO_DIR"
+          echo "::endgroup::"
+
+      - name: "📦 Export Development Repository into ZIP"
+        if: ${{ inputs.export_mode == 'TXT_and_ZIP' || inputs.export_mode == 'ZIP_Only' }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          ZIP_DIR="$GITHUB_WORKSPACE/export_bundle/zip"
+          mkdir -p "$ZIP_DIR"
+
+          AUTH_B64="$(printf 'x-access-token:%s' "$TOKEN_GITHUB" | base64 -w 0)"
+          trap 'unset AUTH_B64 || true' EXIT
+
+          workdir="$RUNNER_TEMP/zip-export-${REPO_NAME}"
+          source_dir="$workdir/repository"
+          out_zip="$ZIP_DIR/${REPO_NAME}_FULL.zip"
+
+          rm -rf "$workdir"
+          mkdir -p "$workdir"
+
+          git -c "http.extraheader=AUTHORIZATION: basic $AUTH_B64" \
+            clone --depth 1 --single-branch --recurse-submodules \
+            "https://github.com/${OWNER}/${REPO_NAME}.git" "$source_dir"
+
+          git -C "$source_dir" lfs pull || echo "::warning::Git LFS download incomplete for $REPO_NAME"
+          unset AUTH_B64
+
+          (
+            cd "$source_dir"
+            zip -qr "$out_zip" . -x "./.git/*" "./.git/**"
+          )
+
+          rm -rf "$workdir"
+
+      - name: "📨 Send Export Files to Telegram"
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set +e
+          [[ -n "${TELEGRAM_TOKEN:-}" && -n "${TELEGRAM_CHAT_ID:-}" ]] || {
+            echo "Telegram secrets missing; Telegram delivery skipped."
+            exit 0
+          }
+
+          python3 - <<'PY'
+          import os
+          import re
+          import subprocess
+          from pathlib import Path
+
+          token = os.environ.get("TELEGRAM_TOKEN", "")
+          chat_id = os.environ.get("TELEGRAM_CHAT_ID", "")
+          doc_url = f"https://api.telegram.org/bot{token}/sendDocument"
+          msg_url = f"https://api.telegram.org/bot{token}/sendMessage"
+          MAX_TG_BYTES = 45 * 1024 * 1024
+
+          sent_files = []
+          failed_files = []
+
+          def send_file(path: Path):
+              if not path.is_file():
+                  return
+              size_mb = path.stat().st_size / (1024 * 1024)
+              cmd = [
+                  "curl", "-fsS", "--retry", "3", "--retry-delay", "3", "--max-time", "180",
+                  "-X", "POST", doc_url,
+                  "-F", f"chat_id={chat_id}",
+                  "-F", f"document=@{path}",
+                  "-F", f"caption={path.name} ({size_mb:.1f} MB)",
+              ]
+              res = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+              if res.returncode == 0:
+                  sent_files.append(path.name)
+                  print(f"Sent: {path.name}")
+              else:
+                  failed_files.append(path.name)
+                  print(f"Telegram delivery failed for {path.name}")
+
+          def send_zip_smart(zfile: Path):
+              if not zfile.is_file():
+                  return
+              if zfile.stat().st_size <= MAX_TG_BYTES:
+                  send_file(zfile)
+                  return
+
+              parts_dir = zfile.parent / f"_parts_{zfile.stem}"
+              parts_dir.mkdir(parents=True, exist_ok=True)
+              part_num = 1
+              with zfile.open("rb") as src:
+                  while True:
+                      chunk = src.read(MAX_TG_BYTES)
+                      if not chunk:
+                          break
+                      part_path = parts_dir / f"{zfile.name}.part{part_num:03d}"
+                      part_path.write_bytes(chunk)
+                      send_file(part_path)
+                      part_path.unlink(missing_ok=True)
+                      part_num += 1
+              try:
+                  parts_dir.rmdir()
+              except OSError:
+                  pass
+
+          txt_dir = Path("export_bundle/txt")
+          if txt_dir.exists():
+              pat = re.compile(r"^(.+)_ALL_FILES_part(\d+)\.txt$")
+              files = []
+              for p in txt_dir.iterdir():
+                  m = pat.match(p.name)
+                  if m:
+                      files.append((m.group(1), int(m.group(2)), p))
+              files.sort(key=lambda x: (x[0], x[1]))
+              for _, _, path in files:
+                  send_file(path)
+
+          zip_dir = Path("export_bundle/zip")
+          if zip_dir.exists():
+              for zfile in sorted(zip_dir.glob("*_FULL.zip")):
+                  send_zip_smart(zfile)
+
+          summary = (
+              f"Export Delivery Summary\n"
+              f"Sent ({len(sent_files)}): {', '.join(sent_files) if sent_files else 'None'}\n"
+              f"Failed ({len(failed_files)}): {', '.join(failed_files) if failed_files else 'None'}"
+          )
+          subprocess.run(
+              ["curl", "-fsS", "--max-time", "30", "-X", "POST", msg_url, "--data-urlencode", f"chat_id={chat_id}", "--data-urlencode", f"text={summary}"],
+              stdout=subprocess.DEVNULL,
+              stderr=subprocess.DEVNULL,
+          )
+          PY

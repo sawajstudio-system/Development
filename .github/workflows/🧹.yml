@@ -1,0 +1,246 @@
+name: "🧹"
+
+on:
+  workflow_dispatch:
+    inputs:
+      reset_history_and_junk:
+        description: "1. Purani Git History (Commits) aur Kachra delete karna hai? (Original source code safe rahega)"
+        type: boolean
+        required: true
+        default: false
+
+      delete_workflow_runs:
+        description: "2. Saare Purane Workflow Runs (1 din / 1 mahina / 1 saal ke Actions reports) delete karne hain?"
+        type: boolean
+        required: true
+        default: false
+
+      delete_comments:
+        description: "3. Saare Comments (Issues, PRs, Commits) delete karne hain?"
+        type: boolean
+        required: true
+        default: false
+
+permissions:
+  contents: write
+  actions: write
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: "sawaj-development-cleaner"
+  cancel-in-progress: false
+
+jobs:
+  clean-and-reset:
+    name: "Clean Development Repo (History + Reports)"
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      GH_TOKEN: ${{ secrets.TOKEN_GITHUB }}
+      OWNER: ${{ github.repository_owner }}
+      TARGET_REPO: "Development"
+      DO_RESET: ${{ inputs.reset_history_and_junk }}
+      DO_RUNS: ${{ inputs.delete_workflow_runs }}
+      DO_COMMENTS: ${{ inputs.delete_comments }}
+      CURRENT_RUN_ID: ${{ github.run_id }}
+      CURRENT_REPO_FULL: ${{ github.repository }}
+      TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_API_REPORT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_API_REPORT_CHAT_ID }}
+
+    steps:
+      - name: "⚙️ Setup aur Validation"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          if [[ "$DO_RESET" != "true" && "$DO_RUNS" != "true" && "$DO_COMMENTS" != "true" ]]; then
+            echo "::error::Kam se kam ek kaam ke liye Tick (Checkbox) lagayein."
+            exit 1
+          fi
+          [[ -n "${GH_TOKEN:-}" ]] || { echo "::error::TOKEN_GITHUB secret missing hai."; exit 1; }
+
+          mkdir -p "$RUNNER_TEMP/sawaj_reset_reports"
+          REPORT_FILE="$RUNNER_TEMP/sawaj_reset_reports/history-reset.txt"
+          TG_SUMMARY_FILE="$RUNNER_TEMP/sawaj_reset_reports/tg-summary.txt"
+
+          echo "GitHub CLI Auth: $(gh api user --jq .login)"
+          {
+            echo "SAWAJ STUDIO - FULL DEVELOPMENT CLEANER REPORT"
+            echo "Target Repo: ${OWNER}/${TARGET_REPO}"
+            echo "Started UTC: $(date -u)"
+            echo "======================================================"
+          } > "$REPORT_FILE"
+
+          {
+            echo "🧹 Sawaj Studio Full Cleaner (${OWNER}/${TARGET_REPO})"
+          } > "$TG_SUMMARY_FILE"
+
+      - name: "🚀 Full History, Workflow Runs & Comments Cleanup"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          REPORT_FILE="$RUNNER_TEMP/sawaj_reset_reports/history-reset.txt"
+          TG_SUMMARY_FILE="$RUNNER_TEMP/sawaj_reset_reports/tg-summary.txt"
+          target="${OWNER}/${TARGET_REPO}"
+          dir="$RUNNER_TEMP/repo-clean"
+
+          # 1. Delete ALL Workflow Runs across full history (paginated)
+          if [[ "$DO_RUNS" == "true" ]]; then
+            echo "Fetching all workflow run IDs for $target..."
+            mapfile -t run_ids < <(gh api --paginate "repos/${target}/actions/runs?per_page=100" --jq '.workflow_runs[].id' 2>/dev/null || true)
+            del_runs=0
+            fail_runs=0
+
+            for rid in "${run_ids[@]}"; do
+              [[ -z "$rid" ]] && continue
+              if [[ "$CURRENT_REPO_FULL" == "$target" && "$rid" == "$CURRENT_RUN_ID" ]]; then
+                continue
+              fi
+              if gh api -X DELETE "repos/${target}/actions/runs/${rid}" >/dev/null 2>&1; then
+                del_runs=$((del_runs + 1))
+              else
+                fail_runs=$((fail_runs + 1))
+              fi
+            done
+
+            echo "Workflow Runs Deleted: ${del_runs} (Failed/Skipped: ${fail_runs})" >> "$REPORT_FILE"
+            echo "• Actions Deleted: ${del_runs}" >> "$TG_SUMMARY_FILE"
+          fi
+
+          # 2. Delete ALL Comments (Issues, Commits, Pull Requests) across full history
+          if [[ "$DO_COMMENTS" == "true" ]]; then
+            echo "Fetching and deleting all comments for $target..."
+            del_issue_c=0
+            del_commit_c=0
+            del_pr_c=0
+
+            mapfile -t issue_cids < <(gh api --paginate "repos/${target}/issues/comments?per_page=100" --jq '.[].id' 2>/dev/null || true)
+            for cid in "${issue_cids[@]}"; do
+              [[ -z "$cid" ]] && continue
+              gh api -X DELETE "repos/${target}/issues/comments/${cid}" >/dev/null 2>&1 && del_issue_c=$((del_issue_c + 1)) || true
+            done
+
+            mapfile -t commit_cids < <(gh api --paginate "repos/${target}/comments?per_page=100" --jq '.[].id' 2>/dev/null || true)
+            for cid in "${commit_cids[@]}"; do
+              [[ -z "$cid" ]] && continue
+              gh api -X DELETE "repos/${target}/comments/${cid}" >/dev/null 2>&1 && del_commit_c=$((del_commit_c + 1)) || true
+            done
+
+            mapfile -t pr_cids < <(gh api --paginate "repos/${target}/pulls/comments?per_page=100" --jq '.[].id' 2>/dev/null || true)
+            for cid in "${pr_cids[@]}"; do
+              [[ -z "$cid" ]] && continue
+              gh api -X DELETE "repos/${target}/pulls/comments/${cid}" >/dev/null 2>&1 && del_pr_c=$((del_pr_c + 1)) || true
+            done
+
+            total_comments=$((del_issue_c + del_commit_c + del_pr_c))
+            echo "Comments Deleted: ${total_comments} (Issues: ${del_issue_c}, Commits: ${del_commit_c}, PRs: ${del_pr_c})" >> "$REPORT_FILE"
+            echo "• Comments Deleted: ${total_comments}" >> "$TG_SUMMARY_FILE"
+          fi
+
+          # 3. Reset Full Git History & Junk while preserving original source code
+          if [[ "$DO_RESET" == "true" ]]; then
+            echo "Cloning $target..."
+            rm -rf "$dir"
+            auth_b64="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w 0)"
+            default_branch="$(gh api "repos/$target" --jq '.default_branch' 2>/dev/null || echo "main")"
+            echo "Default branch detected: ${default_branch}"
+
+            git -c "http.extraheader=AUTHORIZATION: basic $auth_b64" clone --single-branch --branch "$default_branch" "https://github.com/$target.git" "$dir"
+            git -C "$dir" config user.name "Sawaj Studio Cleaner"
+            git -C "$dir" config user.email "cleaner@sawajstudio.com"
+
+            python3 - "$dir" <<'PY'
+          import os, shutil, sys
+          from pathlib import Path
+
+          root = Path(sys.argv[1]).resolve()
+          junk_dirs = {
+              "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache",
+              ".cache", ".tox", ".nox", ".eggs"
+          }
+          junk_suffixes = (".pyc", ".pyo", ".pyd", ".egg-info", ".log", ".tmp", ".bak", ".swp")
+          removed = 0
+
+          for current, dirs, files in os.walk(root, topdown=True):
+              cur_path = Path(current)
+              if ".git" in cur_path.parts:
+                  dirs[:] = []
+                  continue
+
+              kept = []
+              for d in dirs:
+                  if d in junk_dirs or d.endswith(".egg-info"):
+                      shutil.rmtree(cur_path / d, ignore_errors=True)
+                      removed += 1
+                  else:
+                      kept.append(d)
+              dirs[:] = kept
+
+              for f in files:
+                  if f.endswith(junk_suffixes):
+                      try:
+                          (cur_path / f).unlink()
+                          removed += 1
+                      except OSError:
+                          pass
+
+          print(f"Junk Removed: {removed} items")
+          PY
+
+            git -C "$dir" checkout --orphan fresh_start
+            git -C "$dir" add -A
+            git -C "$dir" commit -m "Fresh Start: Cleaned full history and junk, source code preserved"
+            git -C "$dir" branch -M "$default_branch"
+
+            set +e
+            PUSH_OUT="$(git -C "$dir" -c "http.extraheader=AUTHORIZATION: basic $auth_b64" push -f origin "HEAD:refs/heads/${default_branch}" 2>&1)"
+            PUSH_RC=$?
+            set -e
+
+            echo "=== GIT PUSH OUTPUT ==="
+            echo "$PUSH_OUT"
+            echo "======================="
+
+            if [[ $PUSH_RC -eq 0 ]]; then
+              echo "History Reset: SUCCESS (Original source code preserved)" >> "$REPORT_FILE"
+              echo "• History Reset: SUCCESS" >> "$TG_SUMMARY_FILE"
+            else
+              {
+                echo "History Reset: FAILED (exit code $PUSH_RC)"
+                echo "Git Push Error:"
+                echo "$PUSH_OUT"
+              } >> "$REPORT_FILE"
+              echo "• History Reset: FAILED -> $(echo "$PUSH_OUT" | tr '\n' ' ' | cut -c1-160)" >> "$TG_SUMMARY_FILE"
+              unset auth_b64
+              rm -rf "$dir"
+              exit 1
+            fi
+
+            unset auth_b64
+            rm -rf "$dir"
+          fi
+
+          echo "======================================================" >> "$REPORT_FILE"
+          echo "Finished UTC: $(date -u)" >> "$REPORT_FILE"
+
+      - name: "📨 Telegram Report"
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set +e
+          REPORT_FILE="$RUNNER_TEMP/sawaj_reset_reports/history-reset.txt"
+          TG_SUMMARY_FILE="$RUNNER_TEMP/sawaj_reset_reports/tg-summary.txt"
+
+          if [[ -n "${TELEGRAM_TOKEN:-}" && -n "${TELEGRAM_CHAT_ID:-}" ]]; then
+            if [[ -s "$TG_SUMMARY_FILE" ]]; then
+              curl -fsS --max-time 30 -X POST "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage" \
+                -d "chat_id=${TELEGRAM_CHAT_ID}" \
+                --data-urlencode "text=$(cat "$TG_SUMMARY_FILE")" >/dev/null || true
+            fi
+            if [[ -s "$REPORT_FILE" ]]; then
+              curl -fsS --max-time 30 -X POST "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendDocument" \
+                -F "chat_id=${TELEGRAM_CHAT_ID}" \
+                -F "document=@${REPORT_FILE}" \
+                -F "caption=Full Cleaner Report" >/dev/null || true
+            fi
+          fi

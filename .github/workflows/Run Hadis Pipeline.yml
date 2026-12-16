@@ -1,0 +1,154 @@
+name: Run Hadis Pipeline
+
+on:
+  workflow_dispatch:
+    inputs:
+      format:
+        description: "Video format: long, short, or story"
+        required: true
+        default: "story"
+        type: choice
+        options:
+          - long
+          - short
+          - story
+      collection:
+        description: "Hadis collection (e.g., bukhari, muslim)"
+        required: true
+        default: "bukhari"
+        type: string
+      hadis_number:
+        description: "Hadis number"
+        required: true
+        default: "1"
+        type: string
+      query:
+        description: "Background video search query"
+        required: true
+        default: "golden hour sky clouds"
+        type: string
+      upload_to_drive:
+        description: "Upload rendered MP4 to Google Drive?"
+        required: true
+        default: false
+        type: boolean
+      notify_telegram:
+        description: "Send status report via Telegram?"
+        required: true
+        default: false
+        type: boolean
+
+jobs:
+  run-pipeline:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.TOKEN_GITHUB }}
+
+      - name: Install FFmpeg
+        run: |
+          set -e
+          sudo apt-get update -y
+          sudo apt-get install -y ffmpeg
+
+      - name: Render Hadis MP4
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          COHERE_API_KEY: ${{ secrets.COHERE_API_KEY }}
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+          UMMAH_API_KEY: ${{ secrets.UMMAH_API_KEY }}
+          FMT: ${{ inputs.format }}
+          COLLECTION: ${{ inputs.collection }}
+          HADIS_NO: ${{ inputs.hadis_number }}
+          BG_QUERY: ${{ inputs.query }}
+        run: |
+          set -e
+          mkdir -p output
+          python3 - <<'PY'
+          import os
+          import pathlib
+
+          fmt = os.environ["FMT"].strip().lower()
+          col = os.environ["COLLECTION"].strip()
+          num = int(os.environ["HADIS_NO"].strip())
+          q = os.environ["BG_QUERY"].strip()
+
+          if fmt == "long":
+              from home.Hadis.Long_3m_to_10m.Long_Render import render_long
+              out = render_long.render_long_mp4(
+                  collection=col,
+                  hadis_number=num,
+                  query=q,
+                  output_mp4="output/long_hadis.mp4",
+                  duration=180,
+              )
+          elif fmt == "short":
+              from home.Hadis.Short_1m_to_3m.Short_Render import render_short
+              out = render_short.render_short_mp4(
+                  collection=col,
+                  hadis_number=num,
+                  query=q,
+                  output_mp4="output/short_hadis.mp4",
+                  duration=90,
+              )
+          elif fmt == "story":
+              from home.Hadis.Story_30s_to_55s.Story_Render import render_story
+              out = render_story.render_story_mp4(
+                  collection=col,
+                  hadis_number=num,
+                  query=q,
+                  output_mp4="output/story_hadis.mp4",
+                  duration=40,
+              )
+          else:
+              raise ValueError(f"Unsupported format: {fmt}")
+
+          pathlib.Path("output/rendered_path.txt").write_text(out, encoding="utf-8")
+          print("Rendered MP4:", out)
+          PY
+
+      - name: Upload rendered MP4 to Google Drive
+        if: ${{ inputs.upload_to_drive }}
+        env:
+          GDRIVE_ACCESS_TOKEN: ${{ secrets.GDRIVE_ACCESS_TOKEN }}
+          GDRIVE_FOLDER_ID: ${{ secrets.GDRIVE_FOLDER_ID }}
+        run: |
+          set -e
+          python3 - <<'PY'
+          import pathlib
+          from home.Hadis.Long_3m_to_10m.Gdrive_Upload import upload_drive
+
+          mp4_path = pathlib.Path("output/rendered_path.txt").read_text(encoding="utf-8").strip()
+          res = upload_drive.upload_file(file_path=mp4_path)
+          print("Uploaded to Drive:", res)
+          PY
+
+      - name: Notify via Telegram
+        if: ${{ inputs.notify_telegram }}
+        env:
+          TELEGRAM_API_REPORT_TOKEN: ${{ secrets.TELEGRAM_API_REPORT_TOKEN }}
+          TELEGRAM_API_REPORT_CHAT_ID: ${{ secrets.TELEGRAM_API_REPORT_CHAT_ID }}
+          FMT: ${{ inputs.format }}
+          COLLECTION: ${{ inputs.collection }}
+          HADIS_NO: ${{ inputs.hadis_number }}
+        run: |
+          set -e
+          python3 - <<'PY'
+          import os
+          import pathlib
+          from Provider import telegram_notify
+
+          mp4_path = pathlib.Path("output/rendered_path.txt").read_text(encoding="utf-8").strip()
+          fmt = os.environ["FMT"]
+          col = os.environ["COLLECTION"]
+          num = os.environ["HADIS_NO"]
+          msg = f"Hadis Pipeline Complete | Format: {fmt} | {col} #{num} | File: {mp4_path}"
+          telegram_notify.send_message(text=msg)
+          print("Telegram notification sent.")
+          PY
