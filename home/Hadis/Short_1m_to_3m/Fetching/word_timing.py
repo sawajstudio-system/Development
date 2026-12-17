@@ -1,5 +1,10 @@
-"""Hadis Short_1m_to_3m Fetching: word_timing module for Sawajstudio."""
+"""Hadis Short Fetching: Short word timing builder."""
+from home.Hadis.Long_3m_to_10m.Fetching import word_timing as long_timing
 
 
 def run(*args, **kwargs):
-    raise NotImplementedError("home/Hadis/Short_1m_to_3m/Fetching/word_timing.py is not implemented yet.")
+    return long_timing.build_word_timings(
+        text=kwargs.get("text") or (args[0] if args else ""),
+        duration_sec=kwargs.get("duration_sec", 90.0),
+        words_per_segment=kwargs.get("words_per_segment", 4),
+    )

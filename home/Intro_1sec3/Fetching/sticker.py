@@ -1,5 +1,6 @@
-"""Intro Fetching: sticker module for Sawajstudio."""
+"""Intro Fetching: Intro sticker resolver."""
+from Provider import sticker
 
 
 def run(*args, **kwargs):
-    raise NotImplementedError("home/Intro_1sec3/Fetching/sticker.py is not implemented yet.")
+    return sticker.run(*args, **kwargs)

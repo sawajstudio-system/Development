@@ -1,5 +1,6 @@
-"""Hadis Short_1m_to_3m Fetching: visual module for Sawajstudio."""
+"""Hadis Short Fetching: Short visual fetcher."""
+from home.Hadis.Long_3m_to_10m.Fetching import visual as long_visual
 
 
 def run(*args, **kwargs):
-    raise NotImplementedError("home/Hadis/Short_1m_to_3m/Fetching/visual.py is not implemented yet.")
+    return long_visual.run(*args, **kwargs)

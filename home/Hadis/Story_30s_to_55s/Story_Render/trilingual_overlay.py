@@ -1,5 +1,6 @@
-"""Hadis Story_30s_to_55s Story_Render: trilingual_overlay module for Sawajstudio."""
+"""Hadis Story Render: Trilingual overlay builder."""
+from home.Hadis.Long_3m_to_10m.Long_Render import trilingual_overlay as long_overlay
 
 
 def run(*args, **kwargs):
-    raise NotImplementedError("home/Hadis/Story_30s_to_55s/Story_Render/trilingual_overlay.py is not implemented yet.")
+    return long_overlay.run(*args, **kwargs)

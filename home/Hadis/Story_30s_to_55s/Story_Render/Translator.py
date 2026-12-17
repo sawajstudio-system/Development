@@ -1,5 +1,6 @@
-"""Hadis Story_30s_to_55s Story_Render: Translator module for Sawajstudio."""
+"""Hadis Story Render: Translator wrapper."""
+from home.Hadis.Long_3m_to_10m.Long_Render import Translator as long_translator
 
 
 def run(*args, **kwargs):
-    raise NotImplementedError("home/Hadis/Story_30s_to_55s/Story_Render/Translator.py is not implemented yet.")
+    return long_translator.run(*args, **kwargs)

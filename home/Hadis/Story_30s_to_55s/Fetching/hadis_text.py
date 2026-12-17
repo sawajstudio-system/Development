@@ -1,5 +1,6 @@
-"""Hadis Story_30s_to_55s Fetching: hadis_text module for Sawajstudio."""
+"""Hadis Story Fetching: Trilingual story hadis builder."""
+from home.Hadis.Story_30s_to_55s.Fetching import hadis_story_fetch
 
 
 def run(*args, **kwargs):
-    raise NotImplementedError("home/Hadis/Story_30s_to_55s/Fetching/hadis_text.py is not implemented yet.")
+    return hadis_story_fetch.run(*args, **kwargs)

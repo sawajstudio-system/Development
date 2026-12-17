@@ -1,5 +1,6 @@
-"""Hadis Short_1m_to_3m Short_Render: Translator module for Sawajstudio."""
+"""Hadis Short Render: Translator wrapper."""
+from home.Hadis.Long_3m_to_10m.Long_Render import Translator as long_translator
 
 
 def run(*args, **kwargs):
-    raise NotImplementedError("home/Hadis/Short_1m_to_3m/Short_Render/Translator.py is not implemented yet.")
+    return long_translator.run(*args, **kwargs)

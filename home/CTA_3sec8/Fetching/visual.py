@@ -1,5 +1,11 @@
-"""CTA Fetching: visual module for Sawajstudio."""
+"""CTA Fetching: CTA background visual selector."""
+from Provider import visual_fallback
+
+
+def fetch_cta_visual(query: str = "calm mosque night sky") -> dict:
+    items = visual_fallback.search_videos_fallback(query=query, per_page=3)
+    return items[0] if items else {}
 
 
 def run(*args, **kwargs):
-    raise NotImplementedError("home/CTA_3sec8/Fetching/visual.py is not implemented yet.")
+    return fetch_cta_visual(query=kwargs.get("query", "calm mosque night sky"))

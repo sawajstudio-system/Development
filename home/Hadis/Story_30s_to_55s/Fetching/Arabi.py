@@ -1,5 +1,6 @@
-"""Hadis Story_30s_to_55s Fetching: Arabi module for Sawajstudio."""
+"""Hadis Story Fetching: Arabic wrapper."""
+from home.Hadis.Long_3m_to_10m.Fetching import Arabi as long_arabi
 
 
 def run(*args, **kwargs):
-    raise NotImplementedError("home/Hadis/Story_30s_to_55s/Fetching/Arabi.py is not implemented yet.")
+    return long_arabi.run(*args, **kwargs)

@@ -1,5 +1,6 @@
-"""Hadis Short_1m_to_3m Fetching: Translator module for Sawajstudio."""
+"""Hadis Short Fetching: Translator wrapper."""
+from home.Hadis.Long_3m_to_10m.Fetching import Translator as long_translator
 
 
 def run(*args, **kwargs):
-    raise NotImplementedError("home/Hadis/Short_1m_to_3m/Fetching/Translator.py is not implemented yet.")
+    return long_translator.run(*args, **kwargs)

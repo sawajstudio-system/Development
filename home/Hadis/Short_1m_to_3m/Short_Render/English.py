@@ -1,5 +1,6 @@
-"""Hadis Short_1m_to_3m Short_Render: English module for Sawajstudio."""
+"""Hadis Short Render: English wrapper."""
+from home.Hadis.Long_3m_to_10m.Long_Render import English as long_english
 
 
 def run(*args, **kwargs):
-    raise NotImplementedError("home/Hadis/Short_1m_to_3m/Short_Render/English.py is not implemented yet.")
+    return long_english.run(*args, **kwargs)

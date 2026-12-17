@@ -1,5 +1,6 @@
-"""Intro Fetching: style module for Sawajstudio."""
+"""Intro Fetching: Intro style preset resolver."""
+from Provider import style_festival
 
 
 def run(*args, **kwargs):
-    raise NotImplementedError("home/Intro_1sec3/Fetching/style.py is not implemented yet.")
+    return style_festival.run(*args, **kwargs)

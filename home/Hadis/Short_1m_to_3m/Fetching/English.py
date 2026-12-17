@@ -1,5 +1,6 @@
-"""Hadis Short_1m_to_3m Fetching: English module for Sawajstudio."""
+"""Hadis Short Fetching: English text wrapper."""
+from home.Hadis.Long_3m_to_10m.Fetching import English as long_english
 
 
 def run(*args, **kwargs):
-    raise NotImplementedError("home/Hadis/Short_1m_to_3m/Fetching/English.py is not implemented yet.")
+    return long_english.run(*args, **kwargs)

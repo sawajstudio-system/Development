@@ -1,5 +1,9 @@
-"""Hadis Short_1m_to_3m Fetching: audio module for Sawajstudio."""
+"""Hadis Short Fetching: Short narration audio helper."""
+from home.Common import voiceover_helper
 
 
 def run(*args, **kwargs):
-    raise NotImplementedError("home/Hadis/Short_1m_to_3m/Fetching/audio.py is not implemented yet.")
+    return voiceover_helper.synthesize_narration(
+        text=kwargs.get("text") or (args[0] if args else ""),
+        output_audio_path=kwargs.get("output_audio_path", "tmp/voice_short.mp3"),
+    )

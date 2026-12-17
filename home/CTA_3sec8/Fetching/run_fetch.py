@@ -1,5 +1,11 @@
-"""CTA Fetching: run_fetch module for Sawajstudio."""
+"""CTA Fetching: Combined CTA asset fetcher."""
+from home.CTA_3sec8.Fetching import audio, text, visual
 
 
 def run(*args, **kwargs):
-    raise NotImplementedError("home/CTA_3sec8/Fetching/run_fetch.py is not implemented yet.")
+    msg = kwargs.get("message", "Subscribe for daily trilingual Hadis")
+    return {
+        "text": text.fetch_cta_text(msg),
+        "visual": visual.fetch_cta_visual(kwargs.get("query", "calm mosque night sky")),
+        "audio": audio.fetch_cta_audio(msg) if kwargs.get("with_audio") else None,
+    }

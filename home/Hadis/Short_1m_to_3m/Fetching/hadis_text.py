@@ -1,5 +1,6 @@
-"""Hadis Short_1m_to_3m Fetching: hadis_text module for Sawajstudio."""
+"""Hadis Short Fetching: Trilingual short hadis builder."""
+from home.Hadis.Short_1m_to_3m.Fetching import hadis_short_fetch
 
 
 def run(*args, **kwargs):
-    raise NotImplementedError("home/Hadis/Short_1m_to_3m/Fetching/hadis_text.py is not implemented yet.")
+    return hadis_short_fetch.run(*args, **kwargs)

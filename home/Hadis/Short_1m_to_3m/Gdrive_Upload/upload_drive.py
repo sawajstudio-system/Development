@@ -1,5 +1,6 @@
-"""Hadis Short_1m_to_3m Gdrive Upload module for Sawajstudio."""
+"""Hadis Short Gdrive Upload wrapper."""
+from home.Hadis.Long_3m_to_10m.Gdrive_Upload import upload_drive
 
 
 def run(*args, **kwargs):
-    raise NotImplementedError("home/Hadis/Short_1m_to_3m/Gdrive_Upload/upload_drive.py is not implemented yet.")
+    return upload_drive.run(*args, **kwargs)

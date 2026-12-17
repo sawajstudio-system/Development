@@ -1,5 +1,10 @@
-"""Intro Fetching: text module for Sawajstudio."""
+"""Intro Fetching: Intro title & subtitle builder."""
+from home.Intro import intro_builder
+
+
+def fetch_intro_text(title: str = "Sawajstudio Hadis", subtitle: str = "Arabic • Hindi • English") -> dict:
+    return intro_builder.build_intro(title=title, subtitle=subtitle)
 
 
 def run(*args, **kwargs):
-    raise NotImplementedError("home/Intro_1sec3/Fetching/text.py is not implemented yet.")
+    return fetch_intro_text(title=kwargs.get("title", "Sawajstudio Hadis"), subtitle=kwargs.get("subtitle", "Arabic • Hindi • English"))
