@@ -1,10 +1,10 @@
-name: Add Scene Concatenation To FFmpeg Renderer
+name: Batch Fix 16 Core & Provider Files
 
 on:
   workflow_dispatch:
 
 jobs:
-  add-scene-concat:
+  batch-fix-16-files:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -12,14 +12,619 @@ jobs:
         with:
           token: ${{ secrets.TOKEN_GITHUB }}
 
-      - name: Add concat_videos helper to ffmpeg_renderer.py
-        env:
-          TOKEN_GITHUB: ${{ secrets.TOKEN_GITHUB }}
+      - name: Write 16 real files via base64
         run: |
           set -e
-          mkdir -p home/Common
+          mkdir -p Provider home/Common home/Hadis/Long_3m_to_10m/Gdrive_Upload
 
-          python3 -c 'import pathlib; pathlib.Path("home/Common/ffmpeg_renderer.py").write_text("import os\nimport shutil\nimport subprocess\nimport tempfile\nimport urllib.request\n\ndef ensure_ffmpeg():\n    if not shutil.which(\"ffmpeg\"):\n        raise RuntimeError(\"ffmpeg binary is not installed in PATH.\")\n\ndef download_media(url, dest_path):\n    os.makedirs(os.path.dirname(os.path.abspath(dest_path)), exist_ok=True)\n    req = urllib.request.Request(url, headers={\"User-Agent\": \"SawajstudioBot/1.0\"})\n    with urllib.request.urlopen(req, timeout=60) as resp, open(dest_path, \"wb\") as out:\n        out.write(resp.read())\n    return dest_path\n\ndef pick_font(font_path=None, lang=\"hindi\"):\n    if font_path and os.path.isfile(font_path):\n        return font_path\n    candidates = {\n        \"hindi\": [\"Asset/Font_download/Hindi/NotoSansDevanagari-Variable.ttf\", \"Asset/Font_download/Hindi/Mukta-Bold.ttf\"],\n        \"arabic\": [\"Asset/Font_download/Arabic/NotoNaskhArabic-Variable.ttf\", \"Asset/Font_download/Arabic/Amiri-Regular.ttf\"],\n        \"english\": [\"Asset/Font_download/English/Inter-Variable.ttf\", \"Asset/Font_download/English/Montserrat-Variable.ttf\"],\n    }\n    for path in candidates.get((lang or \"hindi\").lower(), []):\n        if os.path.isfile(path):\n            return path\n    return None\n\ndef _escape_drawtext(text):\n    cleaned = (text or \"\").replace(\"\\\\\", \"/\").replace(\":\", \"\\\\:\").replace(\"\x27\", \"\")\n    return \" \".join(cleaned.splitlines()).strip()\n\ndef render_mp4(bg_video_path, output_mp4, title_text=\"\", body_text=\"\", duration=15, width=1080, height=1920, audio_path=None, font_path=None, lang=\"hindi\"):\n    ensure_ffmpeg()\n    os.makedirs(os.path.dirname(os.path.abspath(output_mp4)), exist_ok=True)\n    safe_title = _escape_drawtext(title_text)[:120]\n    safe_body = _escape_drawtext(body_text)[:300]\n    chosen_font = pick_font(font_path=font_path, lang=lang)\n    font_opt = f\":fontfile=\x27{chosen_font.replace(chr(92), chr(47))}\x27\" if chosen_font else \"\"\n    vf = f\"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},fps=30\"\n    if safe_title:\n        vf += f\",drawtext=text=\x27{safe_title}\x27{font_opt}:x=(w-text_w)/2:y=h*0.18:fontsize=48:fontcolor=white:box=1:boxcolor=black@0.5:boxborderw=12\"\n    if safe_body:\n        vf += f\",drawtext=text=\x27{safe_body}\x27{font_opt}:x=(w-text_w)/2:y=h*0.55:fontsize=36:fontcolor=white:box=1:boxcolor=black@0.5:boxborderw=12\"\n    cmd = [\"ffmpeg\", \"-y\", \"-stream_loop\", \"-1\", \"-i\", bg_video_path]\n    if audio_path and os.path.isfile(audio_path):\n        cmd += [\"-i\", audio_path, \"-map\", \"0:v:0\", \"-map\", \"1:a:0\", \"-shortest\"]\n    else:\n        cmd += [\"-t\", str(max(1, int(duration)))]\n    cmd += [\"-vf\", vf, \"-c:v\", \"libx264\", \"-pix_fmt\", \"yuv420p\", \"-preset\", \"fast\", \"-crf\", \"23\", output_mp4]\n    subprocess.run(cmd, check=True)\n    return output_mp4\n\ndef concat_videos(video_paths, output_mp4):\n    ensure_ffmpeg()\n    valid_paths = [p for p in (video_paths or []) if p and os.path.isfile(p)]\n    if not valid_paths:\n        raise ValueError(\"No valid video files provided to concat_videos().\")\n    if len(valid_paths) == 1:\n        os.makedirs(os.path.dirname(os.path.abspath(output_mp4)), exist_ok=True)\n        shutil.copyfile(valid_paths[0], output_mp4)\n        return output_mp4\n    os.makedirs(os.path.dirname(os.path.abspath(output_mp4)), exist_ok=True)\n    with tempfile.NamedTemporaryFile(\"w\", suffix=\".txt\", delete=False, encoding=\"utf-8\") as tf:\n        for vp in valid_paths:\n            abs_vp = os.path.abspath(vp).replace(\"\\\\\", \"/\").replace(\"\x27\", \"'\x27\")\n            tf.write(f\"file \x27{abs_vp}\x27\\n\")\n        list_file = tf.name\n    try:\n        cmd = [\"ffmpeg\", \"-y\", \"-f\", \"concat\", \"-safe\", \"0\", \"-i\", list_file, \"-c\", \"copy\", output_mp4]\n        subprocess.run(cmd, check=True)\n    finally:\n        if os.path.exists(list_file):\n            os.remove(list_file)\n    return output_mp4\n\ndef run(*args, **kwargs):\n    if kwargs.get(\"video_paths\") is not None or kwargs.get(\"mode\") == \"concat\":\n        return concat_videos(video_paths=kwargs.get(\"video_paths\") or (args[0] if args else []), output_mp4=kwargs[\"output_mp4\"])\n    return render_mp4(bg_video_path=kwargs[\"bg_video_path\"], output_mp4=kwargs[\"output_mp4\"], title_text=kwargs.get(\"title_text\", \"\"), body_text=kwargs.get(\"body_text\", \"\"), duration=kwargs.get(\"duration\", 15), width=kwargs.get(\"width\", 1080), height=kwargs.get(\"height\", 1920), audio_path=kwargs.get(\"audio_path\"), font_path=kwargs.get(\"font_path\"), lang=kwargs.get(\"lang\", \"hindi\"))\n", encoding="utf-8")'
+          python3 - <<'PY'
+import base64
+import pathlib
+
+payloads = {
+    "Provider/gemini.py": '''"""Provider: Google Gemini text generator."""
+import json
+import os
+import urllib.request
+
+
+def generate_text(prompt: str, model: str = "gemini-2.5-flash") -> str:
+    key = (os.getenv("GEMINI_API_KEY") or "").strip()
+    if not key:
+        raise RuntimeError("GEMINI_API_KEY not set")
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={key}"
+    body = json.dumps({"contents": [{"parts": [{"text": prompt}]}]}).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=body,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+        candidates = data.get("candidates") or []
+        if not candidates:
+            return ""
+        parts = ((candidates[0].get("content") or {}).get("parts") or [])
+        return "".join(p.get("text", "") for p in parts).strip()
+
+
+def run(*args, **kwargs):
+    prompt = kwargs.get("prompt") or (args[0] if args else "")
+    return generate_text(prompt, model=kwargs.get("model", "gemini-2.5-flash"))
+''',
+    "Provider/github_auth.py": '''"""Provider: GitHub token and auth headers helper."""
+import os
+
+
+def get_github_token() -> str:
+    token = (os.getenv("TOKEN_GITHUB") or os.getenv("GITHUB_TOKEN") or "").strip()
+    if not token:
+        raise RuntimeError("TOKEN_GITHUB is not set.")
+    return token
+
+
+def get_auth_headers() -> dict:
+    return {
+        "Authorization": f"Bearer {get_github_token()}",
+        "Accept": "application/vnd.github+json",
+    }
+
+
+def run(*args, **kwargs):
+    return get_auth_headers()
+''',
+    "Provider/groq.py": '''"""Provider: Groq chat completions helper."""
+import json
+import os
+import urllib.request
+
+
+def generate_text(prompt: str, model: str = "llama-3.3-70b-versatile") -> str:
+    key = (os.getenv("GROQ_API_KEY") or "").strip()
+    if not key:
+        raise RuntimeError("GROQ_API_KEY not set")
+    url = "https://api.groq.com/openai/v1/chat/completions"
+    body = json.dumps({
+        "model": model,
+        "messages": [{"role": "user", "content": prompt}],
+    }).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=body,
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {key}",
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+        return (data.get("choices") or [{}])[0].get("message", {}).get("content", "").strip()
+
+
+def run(*args, **kwargs):
+    prompt = kwargs.get("prompt") or (args[0] if args else "")
+    return generate_text(prompt, model=kwargs.get("model", "llama-3.3-70b-versatile"))
+''',
+    "Provider/openrouter.py": '''"""Provider: OpenRouter chat completions helper."""
+import json
+import os
+import urllib.request
+
+
+def generate_text(prompt: str, model: str = "openrouter/free") -> str:
+    key = (os.getenv("OPENROUTER_API_KEY") or "").strip()
+    if not key:
+        raise RuntimeError("OPENROUTER_API_KEY not set.")
+    url = "https://openrouter.ai/api/v1/chat/completions"
+    body = json.dumps({
+        "model": model,
+        "messages": [{"role": "user", "content": prompt}],
+    }).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=body,
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {key}",
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+        return (data.get("choices") or [{}])[0].get("message", {}).get("content", "").strip()
+
+
+def run(*args, **kwargs):
+    prompt = kwargs.get("prompt") or (args[0] if args else "")
+    return generate_text(prompt, model=kwargs.get("model", "openrouter/free"))
+''',
+    "Provider/ummah.py": '''"""Provider: Hadith API fetcher."""
+import json
+import os
+import urllib.parse
+import urllib.request
+
+
+def fetch_hadis(collection: str = "bukhari", hadis_number: int = 1) -> dict:
+    col = urllib.parse.quote((collection or "bukhari").strip().lower())
+    num = max(1, int(hadis_number))
+    api_key = (os.getenv("UMMAH_API_KEY") or "").strip()
+    url = f"https://api.sunnah.com/v1/collections/{col}/hadiths/{num}"
+    headers = {"Accept": "application/json", "User-Agent": "SawajstudioBot/1.0"}
+    if api_key:
+        headers["x-api-key"] = api_key
+    req = urllib.request.Request(url, headers=headers)
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        payload = json.loads(resp.read().decode("utf-8"))
+    hadiths = payload.get("hadiths") or ([payload] if isinstance(payload, dict) else [])
+    first = hadiths[0] if hadiths else payload
+    arabic = ""
+    english = ""
+    if isinstance(first, dict):
+        for body in (first.get("hadith") or []):
+            if isinstance(body, dict):
+                lang = str(body.get("lang") or "").lower()
+                txt = str(body.get("body") or "").strip()
+                if lang == "ar" and not arabic:
+                    arabic = txt
+                elif lang in ("en", "eng") and not english:
+                    english = txt
+        arabic = arabic or str(first.get("arabic") or first.get("text") or "").strip()
+        english = english or str(first.get("english") or "").strip()
+    return {
+        "collection": collection,
+        "hadis_number": num,
+        "arabic": arabic,
+        "text": arabic or english,
+        "english": english,
+    }
+
+
+def run(*args, **kwargs):
+    return fetch_hadis(
+        collection=kwargs.get("collection", "bukhari"),
+        hadis_number=kwargs.get("hadis_number", 1),
+    )
+''',
+    "Provider/text_fallback.py": '''"""Provider: Multi-LLM text generation fallback chain."""
+from Provider import gemini, groq, openrouter
+
+
+def generate_with_fallback(prompt: str, model: str | None = None) -> dict:
+    providers = [
+        ("gemini", lambda p: gemini.generate_text(p, model=model or "gemini-2.5-flash")),
+        ("groq", lambda p: groq.generate_text(p, model=model or "llama-3.3-70b-versatile")),
+        ("openrouter", lambda p: openrouter.generate_text(p, model=model or "openrouter/free")),
+    ]
+    errors = []
+    for name, fn in providers:
+        try:
+            text = (fn(prompt) or "").strip()
+            if text:
+                return {"provider": name, "text": text}
+        except Exception as exc:
+            errors.append(f"{name}: {exc}")
+    raise RuntimeError("All text providers failed: " + " | ".join(errors))
+
+
+def run(*args, **kwargs):
+    prompt = kwargs.get("prompt") or (args[0] if args else "")
+    return generate_with_fallback(prompt=prompt, model=kwargs.get("model"))
+''',
+    "Provider/pexels.py": '''"""Provider: Pexels video search helper."""
+import json
+import os
+import urllib.parse
+import urllib.request
+
+
+def search_videos(query: str = "calm mosque night sky", per_page: int = 5) -> list[dict]:
+    key = (os.getenv("PEXELS_API_KEY") or "").strip()
+    if not key:
+        raise RuntimeError("PEXELS_API_KEY not set")
+    q = urllib.parse.quote((query or "calm mosque night sky").strip())
+    url = f"https://api.pexels.com/videos/search?query={q}&per_page={max(1, int(per_page))}"
+    req = urllib.request.Request(url, headers={"Authorization": key, "User-Agent": "SawajstudioBot/1.0"})
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    results = []
+    for vid in data.get("videos") or []:
+        files = vid.get("video_files") or []
+        best = next((f for f in files if f.get("link")), None)
+        if best:
+            results.append({
+                "provider": "pexels",
+                "id": vid.get("id"),
+                "url": best.get("link"),
+                "width": best.get("width"),
+                "height": best.get("height"),
+            })
+    return results
+
+
+def run(*args, **kwargs):
+    query = kwargs.get("query") or (args[0] if args else "calm mosque night sky")
+    return search_videos(query=query, per_page=kwargs.get("per_page", 5))
+''',
+    "Provider/pixabay.py": '''"""Provider: Pixabay video search helper."""
+import json
+import os
+import urllib.parse
+import urllib.request
+
+
+def search_videos(query: str = "calm mosque night sky", per_page: int = 5) -> list[dict]:
+    key = (os.getenv("PIXABAY_API_KEY") or "").strip()
+    if not key:
+        raise RuntimeError("PIXABAY_API_KEY not set")
+    q = urllib.parse.quote((query or "calm mosque night sky").strip())
+    url = f"https://pixabay.com/api/videos/?key={key}&q={q}&per_page={max(1, int(per_page))}"
+    req = urllib.request.Request(url, headers={"User-Agent": "SawajstudioBot/1.0"})
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    results = []
+    for hit in data.get("hits") or []:
+        videos = hit.get("videos") or {}
+        chosen = videos.get("large") or videos.get("medium") or videos.get("small") or {}
+        if chosen.get("url"):
+            results.append({
+                "provider": "pixabay",
+                "id": hit.get("id"),
+                "url": chosen.get("url"),
+                "width": chosen.get("width"),
+                "height": chosen.get("height"),
+            })
+    return results
+
+
+def run(*args, **kwargs):
+    query = kwargs.get("query") or (args[0] if args else "calm mosque night sky")
+    return search_videos(query=query, per_page=kwargs.get("per_page", 5))
+''',
+    "Provider/elevenlabs.py": '''"""Provider: ElevenLabs text-to-speech helper."""
+import json
+import os
+import urllib.request
+
+
+def text_to_speech(text: str, voice_id: str | None = None, model_id: str = "eleven_multilingual_v2") -> bytes:
+    api_key = (os.getenv("ELEVENLABS_API_KEY") or "").strip()
+    if not api_key:
+        raise RuntimeError("ELEVENLABS_API_KEY not set")
+    vid = (voice_id or os.getenv("ELEVENLABS_VOICE_ID") or "21m00Tcm4TlvDq8ikWAM").strip()
+    url = f"https://api.elevenlabs.io/v1/text-to-speech/{vid}"
+    body = json.dumps({"text": (text or "").strip(), "model_id": model_id}).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=body,
+        headers={
+            "xi-api-key": api_key,
+            "Content-Type": "application/json",
+            "Accept": "audio/mpeg",
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=45) as resp:
+        return resp.read()
+
+
+def run(*args, **kwargs):
+    text = kwargs.get("text") or (args[0] if args else "")
+    return text_to_speech(
+        text=text,
+        voice_id=kwargs.get("voice_id"),
+        model_id=kwargs.get("model_id", "eleven_multilingual_v2"),
+    )
+''',
+    "Provider/telegram_notify.py": '''"""Provider: Telegram Bot message sender."""
+import json
+import os
+import urllib.request
+
+
+def send_message(text: str, chat_id: str | None = None, token: str | None = None) -> dict:
+    bot_token = (token or os.getenv("TELEGRAM_API_REPORT_TOKEN") or os.getenv("TELEGRAM_TOKEN") or "").strip()
+    target_chat = (chat_id or os.getenv("TELEGRAM_API_REPORT_CHAT_ID") or os.getenv("TELEGRAM_CHAT_ID") or "").strip()
+    if not bot_token or not target_chat:
+        raise RuntimeError("Telegram token or chat_id not set")
+    url = f"https://api.telegram.org/bot{bot_token}/sendMessage"
+    body = json.dumps({"chat_id": target_chat, "text": str(text or "").strip()}).encode("utf-8")
+    req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"}, method="POST")
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def run(*args, **kwargs):
+    text = kwargs.get("text") or (args[0] if args else "")
+    return send_message(text=text, chat_id=kwargs.get("chat_id"), token=kwargs.get("token"))
+''',
+    "Provider/audio_fallback.py": '''"""Provider: Audio synthesis fallback helper."""
+from Provider import elevenlabs
+
+
+def synthesize_audio(text: str, output_path: str = "tmp/narration.mp3", voice_id: str | None = None) -> str | None:
+    cleaned = " ".join((text or "").split()).strip()
+    if not cleaned:
+        return None
+    audio_bytes = elevenlabs.text_to_speech(text=cleaned, voice_id=voice_id)
+    if not audio_bytes:
+        return None
+    p = pathlib.Path(output_path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_bytes(audio_bytes)
+    return str(p)
+
+
+import pathlib
+
+
+def run(*args, **kwargs):
+    return synthesize_audio(
+        text=kwargs.get("text") or (args[0] if args else ""),
+        output_path=kwargs.get("output_path", "tmp/narration.mp3"),
+        voice_id=kwargs.get("voice_id"),
+    )
+''',
+    "Provider/visual_fallback.py": '''"""Provider: Video search fallback helper."""
+from Provider import pexels, pixabay
+
+
+def search_videos_fallback(query: str = "calm mosque night sky", per_page: int = 5) -> list[dict]:
+    for fn in (pexels.search_videos, pixabay.search_videos):
+        try:
+            items = fn(query=query, per_page=per_page)
+            if items:
+                return items
+        except Exception:
+            continue
+    return []
+
+
+def run(*args, **kwargs):
+    query = kwargs.get("query") or (args[0] if args else "calm mosque night sky")
+    return search_videos_fallback(query=query, per_page=kwargs.get("per_page", 5))
+''',
+    "Provider/emoji.py": '''"""Provider: Local emoji asset lookup."""
+from pathlib import Path
+
+
+def resolve_emoji(code_hex: str, pack: str = "openmoji_72x72") -> str | None:
+    clean = (code_hex or "").strip().lstrip("uU+").lower()
+    base = Path("Asset/Emoji_download") / pack
+    for candidate in (base / f"{clean.upper()}.png", base / f"{clean.lower()}.png"):
+        if candidate.is_file():
+            return str(candidate)
+    return None
+
+
+def run(*args, **kwargs):
+    code_hex = kwargs.get("code_hex") or (args[0] if args else "2728")
+    return resolve_emoji(code_hex=code_hex, pack=kwargs.get("pack", "openmoji_72x72"))
+''',
+    "home/Common/voiceover_helper.py": '''"""Common voiceover helper using ElevenLabs provider."""
+import os
+import pathlib
+from Provider import elevenlabs
+
+
+def synthesize_narration(text: str, output_audio_path: str = "tmp/narration.mp3", voice_id: str | None = None) -> str | None:
+    cleaned = " ".join((text or "").split()).strip()
+    if not cleaned:
+        return None
+    if not (os.getenv("ELEVENLABS_API_KEY") or "").strip():
+        return None
+    audio_bytes = elevenlabs.text_to_speech(text=cleaned, voice_id=voice_id)
+    if not audio_bytes:
+        return None
+    out = pathlib.Path(output_audio_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_bytes(audio_bytes)
+    return str(out)
+
+
+def run(*args, **kwargs):
+    return synthesize_narration(
+        text=kwargs.get("text") or (args[0] if args else ""),
+        output_audio_path=kwargs.get("output_audio_path", "tmp/narration.mp3"),
+        voice_id=kwargs.get("voice_id"),
+    )
+''',
+    "home/Hadis/Long_3m_to_10m/Gdrive_Upload/upload_drive.py": '''"""Hadis Long Gdrive Upload: Multipart upload to Google Drive."""
+import json
+import os
+import urllib.error
+import urllib.request
+
+
+def upload_file(file_path: str, folder_id: str | None = None, access_token: str | None = None) -> dict:
+    token = (access_token or os.getenv("GDRIVE_ACCESS_TOKEN") or "").strip()
+    if not token:
+        raise RuntimeError("GDRIVE_ACCESS_TOKEN is not set.")
+    if not os.path.isfile(file_path):
+        raise FileNotFoundError(f"File not found: {file_path}")
+    target_folder = (folder_id or os.getenv("GDRIVE_FOLDER_ID") or "").strip()
+    filename = os.path.basename(file_path)
+    metadata = {"name": filename}
+    if target_folder:
+        metadata["parents"] = [target_folder]
+    boundary = "SawajstudioDriveBoundary7MA4YWxkTrZu0gW"
+    with open(file_path, "rb") as f:
+        file_bytes = f.read()
+    body = (
+        f"--{boundary}\r\n"
+        "Content-Type: application/json; charset=UTF-8\r\n\r\n"
+        f"{json.dumps(metadata)}\r\n"
+        f"--{boundary}\r\n"
+        "Content-Type: application/octet-stream\r\n\r\n"
+    ).encode("utf-8") + file_bytes + f"\r\n--{boundary}--\r\n".encode("utf-8")
+    url = "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart"
+    req = urllib.request.Request(
+        url,
+        data=body,
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": f"multipart/related; boundary={boundary}",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", errors="replace")
+        raise RuntimeError(f"Google Drive upload failed ({exc.code}): {detail}") from exc
+
+
+def run(*args, **kwargs):
+    file_path = kwargs.get("file_path") or (args[0] if args else "")
+    if not file_path:
+        raise ValueError("file_path is required for upload_drive.run()")
+    return upload_file(
+        file_path=file_path,
+        folder_id=kwargs.get("folder_id"),
+        access_token=kwargs.get("access_token"),
+    )
+''',
+    "home/Common/ffmpeg_renderer.py": '''"""Common FFmpeg renderer with Asset font selection and concat helper."""
+import os
+import shutil
+import subprocess
+import tempfile
+import urllib.request
+
+
+def ensure_ffmpeg():
+    if not shutil.which("ffmpeg"):
+        raise RuntimeError("ffmpeg binary is not installed in PATH.")
+
+
+def download_media(url, dest_path):
+    os.makedirs(os.path.dirname(os.path.abspath(dest_path)), exist_ok=True)
+    req = urllib.request.Request(url, headers={"User-Agent": "SawajstudioBot/1.0"})
+    with urllib.request.urlopen(req, timeout=60) as resp, open(dest_path, "wb") as out:
+        out.write(resp.read())
+    return dest_path
+
+
+def pick_font(font_path=None, lang="hindi"):
+    if font_path and os.path.isfile(font_path):
+        return font_path
+    candidates = {
+        "hindi": [
+            "Asset/Font_download/Hindi/NotoSansDevanagari-Variable.ttf",
+            "Asset/Font_download/Hindi/Mukta-Bold.ttf",
+        ],
+        "arabic": [
+            "Asset/Font_download/Arabic/NotoNaskhArabic-Variable.ttf",
+            "Asset/Font_download/Arabic/Amiri-Regular.ttf",
+        ],
+        "english": [
+            "Asset/Font_download/English/Inter-Variable.ttf",
+            "Asset/Font_download/English/Montserrat-Variable.ttf",
+        ],
+    }
+    for path in candidates.get((lang or "hindi").lower(), []):
+        if os.path.isfile(path):
+            return path
+    return None
+
+
+def _escape_drawtext(text):
+    cleaned = (text or "").replace("\\", "/").replace(":", "\\:").replace("'", "")
+    return " ".join(cleaned.splitlines()).strip()
+
+
+def render_mp4(
+    bg_video_path,
+    output_mp4,
+    title_text="",
+    body_text="",
+    duration=15,
+    width=1080,
+    height=1920,
+    audio_path=None,
+    font_path=None,
+    lang="hindi",
+):
+    ensure_ffmpeg()
+    os.makedirs(os.path.dirname(os.path.abspath(output_mp4)), exist_ok=True)
+    safe_title = _escape_drawtext(title_text)[:120]
+    safe_body = _escape_drawtext(body_text)[:300]
+    chosen_font = pick_font(font_path=font_path, lang=lang)
+    font_opt = f":fontfile=\x27{chosen_font.replace(chr(92), chr(47))}\x27" if chosen_font else ""
+    vf = f"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},fps=30"
+    if safe_title:
+        vf += f",drawtext=text=\x27{safe_title}\x27{font_opt}:x=(w-text_w)/2:y=h*0.18:fontsize=48:fontcolor=white:box=1:boxcolor=black@0.5:boxborderw=12"
+    if safe_body:
+        vf += f",drawtext=text=\x27{safe_body}\x27{font_opt}:x=(w-text_w)/2:y=h*0.55:fontsize=36:fontcolor=white:box=1:boxcolor=black@0.5:boxborderw=12"
+    cmd = ["ffmpeg", "-y", "-stream_loop", "-1", "-i", bg_video_path]
+    if audio_path and os.path.isfile(audio_path):
+        cmd += ["-i", audio_path, "-map", "0:v:0", "-map", "1:a:0", "-shortest"]
+    else:
+        cmd += ["-t", str(max(1, int(duration)))]
+    cmd += ["-vf", vf, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "fast", "-crf", "23", output_mp4]
+    subprocess.run(cmd, check=True)
+    return output_mp4
+
+
+def concat_videos(video_paths, output_mp4):
+    ensure_ffmpeg()
+    valid_paths = [p for p in (video_paths or []) if p and os.path.isfile(p)]
+    if not valid_paths:
+        raise ValueError("No valid video files provided to concat_videos().")
+    os.makedirs(os.path.dirname(os.path.abspath(output_mp4)), exist_ok=True)
+    if len(valid_paths) == 1:
+        shutil.copyfile(valid_paths[0], output_mp4)
+        return output_mp4
+    with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8") as tf:
+        for vp in valid_paths:
+            abs_vp = os.path.abspath(vp).replace("\\", "/").replace("'", "'\\''")
+            tf.write(f"file \x27{abs_vp}\x27\n")
+        list_file = tf.name
+    try:
+        cmd = ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", list_file, "-c", "copy", output_mp4]
+        subprocess.run(cmd, check=True)
+    finally:
+        if os.path.exists(list_file):
+            os.remove(list_file)
+    return output_mp4
+
+
+def run(*args, **kwargs):
+    if kwargs.get("video_paths") is not None or kwargs.get("mode") == "concat":
+        return concat_videos(
+            video_paths=kwargs.get("video_paths") or (args[0] if args else []),
+            output_mp4=kwargs["output_mp4"],
+        )
+    return render_mp4(
+        bg_video_path=kwargs["bg_video_path"],
+        output_mp4=kwargs["output_mp4"],
+        title_text=kwargs.get("title_text", ""),
+        body_text=kwargs.get("body_text", ""),
+        duration=kwargs.get("duration", 15),
+        width=kwargs.get("width", 1080),
+        height=kwargs.get("height", 1920),
+        audio_path=kwargs.get("audio_path"),
+        font_path=kwargs.get("font_path"),
+        lang=kwargs.get("lang", "hindi"),
+    )
+''',
+}
+
+encoded_map = {
+    rel: base64.b64encode(src.encode("utf-8")).decode("ascii")
+    for rel, src in payloads.items()
+}
+
+for rel, b64 in encoded_map.items():
+    p = pathlib.Path(rel)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_bytes(base64.b64decode(b64))
+
+print(f"Wrote {len(encoded_map)} files cleanly.")
+PY
 
       - name: Commit and push using TOKEN_GITHUB
         env:
@@ -33,10 +638,10 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git remote set-url origin "https://x-access-token:${TOKEN_GITHUB}@github.com/${GITHUB_REPOSITORY}.git"
-          git add home/Common/ffmpeg_renderer.py
+          git add Provider/ home/Common/ home/Hadis/Long_3m_to_10m/Gdrive_Upload/upload_drive.py
           if git diff --staged --quiet; then
             echo "No changes to commit."
           else
-            git commit -m "feat(common): add concat_videos helper to ffmpeg_renderer"
+            git commit -m "feat(batch): implement 16 core provider, renderer, voiceover and upload files"
             git push origin HEAD
           fi
