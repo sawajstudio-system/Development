@@ -1,7 +1,7 @@
 import json, os, urllib.request
 
 def generate_text(prompt: str, model: str = "gemini-2.5-flash") -> str:
-    key = os.getenv("GEMINI_API_KEY", "").strip()
+    key = (os.getenv("GEMINI_API_KEY") or "").strip()
     if not key:
         raise RuntimeError("GEMINI_API_KEY not set")
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={key}"

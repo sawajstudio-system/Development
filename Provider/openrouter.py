@@ -1,7 +1,7 @@
 import json, os, urllib.request
 
 def generate_text(prompt: str, model: str = "openrouter/free") -> str:
-    key = os.getenv("OPENROUTER_API_KEY", "").strip()
+    key = (os.getenv("OPENROUTER_API_KEY") or "").strip()
     if not key:
         raise RuntimeError("OPENROUTER_API_KEY not set.")
     url = "https://openrouter.ai/api/v1/chat/completions"

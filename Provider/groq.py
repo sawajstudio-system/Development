@@ -1,7 +1,7 @@
 import json, os, urllib.request
 
 def generate_text(prompt: str, model: str = "llama-3.3-70b-versatile") -> str:
-    key = os.getenv("GROQ_API_KEY", "").strip()
+    key = (os.getenv("GROQ_API_KEY") or "").strip()
     if not key:
         raise RuntimeError("GROQ_API_KEY not set")
     url = "https://api.groq.com/openai/v1/chat/completions"
