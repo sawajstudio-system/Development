@@ -1,4 +1,4 @@
-name: Run Hadis Pipeline
+name: video ganretar
 
 on:
   workflow_dispatch:
