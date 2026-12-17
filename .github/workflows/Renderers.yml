@@ -1,10 +1,10 @@
-name: Integrate ElevenLabs Voiceover Into Renderers
+name: Implement Core Providers and Upload
 
 on:
   workflow_dispatch:
 
 jobs:
-  integrate-voiceover:
+  implement-providers:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -12,20 +12,286 @@ jobs:
         with:
           token: ${{ secrets.TOKEN_GITHUB }}
 
-      - name: Create voiceover helper and wire into renderers
-        env:
-          TOKEN_GITHUB: ${{ secrets.TOKEN_GITHUB }}
+      - name: Write core Provider and Gdrive Upload modules
         run: |
           set -e
-          mkdir -p home/Common
+          mkdir -p Provider home/Hadis/Long_3m_to_10m/Gdrive_Upload
 
-          python3 -c 'import pathlib; pathlib.Path("home/Common/voiceover_helper.py").write_text("import os\nfrom Provider import elevenlabs\n\ndef synthesize_narration(text, output_audio_path=\"tmp/narration.mp3\", voice_id=None):\n    cleaned = \" \".join((text or \"\").split()).strip()\n    if not cleaned:\n        return None\n    if not (os.getenv(\"ELEVENLABS_API_KEY\") or \"\").strip():\n        return None\n    os.makedirs(os.path.dirname(os.path.abspath(output_audio_path)), exist_ok=True)\n    audio_bytes = elevenlabs.text_to_speech(text=cleaned, voice_id=voice_id)\n    if not audio_bytes:\n        return None\n    with open(output_audio_path, \"wb\") as f:\n        f.write(audio_bytes)\n    return output_audio_path\n\ndef run(*args, **kwargs):\n    return synthesize_narration(text=kwargs.get(\"text\") or (args[0] if args else \"\"), output_audio_path=kwargs.get(\"output_audio_path\", \"tmp/narration.mp3\"), voice_id=kwargs.get(\"voice_id\"))\n", encoding="utf-8")'
+          printf '%s' 'IiIiUHJvdmlkZXI6IEdvb2dsZSBHZW1pbmkgaGVscGVyLiIiIgppbXBvcnQganNvbiwgb3MsIHVybGxpYi5yZXF1ZXN0CgpkZWYgZ2VuZXJhdGVfdGV4dChwcm9tcHQ6IHN0ciwgbW9kZWw6IHN0ciA9ICJnZW1pbmktMi41LWZsYXNoIikgLT4gc3RyOgogICAga2V5ID0gb3MuZ2V0ZW52KCJHRU1JTklfQVBJX0tFWSIsICIiKS5zdHJpcCgpCiAgICBpZiBub3Qga2V5OgogICAgICAgIHJhaXNlIFJ1bnRpbWVFcnJvcigiR0VNSU5JX0FQSV9LRVkgbm90IHNldCIpCiAgICB1cmwgPSBmImh0dHBzOi8vZ2VuZXJhdGl2ZWxhbmd1YWdlLmdvb2dsZWFwaXMuY29tL3YxYmV0YS9tb2RlbHMve21vZGVsfTpnZW5lcmF0ZUNvbnRlbnQ/a2V5PXtrZXl9IgogICAgYm9keSA9IGpzb24uZHVtcHMoeyJjb250ZW50cyI6IFt7InBhcnRzIjogW3sidGV4dCI6IHByb21wdH1dfV19KS5lbmNvZGUoInV0Zi04IikKICAgIHJlcSA9IHVybGxpYi5yZXF1ZXN0LlJlcXVlc3QodXJsLCBkYXRhPWJvZHksIGhlYWRlcnM9eyJDb250ZW50LVR5cGUiOiAiYXBwbGljYXRpb24vanNvbiJ9LCBtZXRob2Q9IlBPU1QiKQogICAgd2l0aCB1cmxsaWIucmVxdWVzdC51cmxvcGVuKHJlcSwgdGltZW91dD0zMCkgYXMgcmVzcDoKICAgICAgICBkYXRhID0ganNvbi5sb2FkcyhyZXNwLnJlYWQoKS5kZWNvZGUoInV0Zi04IikpCiAgICAgICAgY2FuZGlkYXRlcyA9IGRhdGEuZ2V0KCJjYW5kaWRhdGVzIikgb3IgW10KICAgICAgICBpZiBub3QgY2FuZGlkYXRlczoKICAgICAgICAgICAgcmV0dXJuICIiCiAgICAgICAgcGFydHMgPSAoKGNhbmRpZGF0ZXNbMF0uZ2V0KCJjb250ZW50Iikge30pLmdldCgicGFydHMiKSkgb3IgW10pCiAgICAgICAgcmV0dXJuICIiLmpvaW4ocC5nZXQoInRleHQiLCAiIikgZm9yIHAgaW4gcGFydHMpLnN0cmlwKCkKCmRlZiBydW4oKmFyZ3MsICoqZ3dhcmdzKToKICAgIHByb21wdCA9IGt3YXJncy5nZXQoInByb21wdCIpIG9yIChhcmdzWzBdIGlmIGFyZ3MgZWxzZSAiIikKICAgIHJldHVybiBnZW5lcmF0ZV90ZXh0KHByb21wdCwgbW9kZWw9a3dhcmdzLmdldCgibW9kZWwiLCAiZ2VtaW5pLTIuNS1mbGFzaCIpKQo=' | base64 -d > Provider/gemini.py
 
-          python3 -c 'import pathlib; pathlib.Path("home/Hadis/Long_3m_to_10m/Long_Render/render_long.py").write_text("from home.Common import ffmpeg_renderer, voiceover_helper\nfrom home.Hadis.Long_3m_to_10m.Fetching import hadis_text\nfrom home.Hadis.Long_3m_to_10m.Long_Render import background_video, trilingual_overlay, word_swapper\n\ndef prepare_long_render_plan(collection=\"bukhari\", hadis_number=1, query=\"calm mosque night sky\"):\n    hadis = hadis_text.build_trilingual_hadis(collection=collection, hadis_number=hadis_number)\n    overlay = trilingual_overlay.build_overlay_payload(arabic=hadis.get(\"arabic\", \"\"), hindi=hadis.get(\"hindi\", \"\"), english=hadis.get(\"english\", \"\"), reference=f\"{collection.title()} #{hadis_number}\")\n    segments = word_swapper.build_segments(hadis.get(\"hindi\") or hadis.get(\"english\") or \"\")\n    video = background_video.pick_background_video(query=query)\n    return {\"hadis\": hadis, \"overlay\": overlay, \"segments\": segments, \"background_video\": video}\n\ndef render_long_mp4(collection=\"bukhari\", hadis_number=1, query=\"calm mosque night sky\", output_mp4=\"output/long_hadis.mp4\", duration=180, voiceover=True):\n    plan = prepare_long_render_plan(collection=collection, hadis_number=hadis_number, query=query)\n    bg_url = (plan.get(\"background_video\") or {}).get(\"url\")\n    if not bg_url:\n        raise RuntimeError(\"Background video URL missing for long render.\")\n    bg_path = ffmpeg_renderer.download_media(bg_url, \"tmp/bg_long.mp4\")\n    narration_src = plan[\"hadis\"].get(\"hindi\") or plan[\"hadis\"].get(\"english\") or \"\"\n    audio_path = voiceover_helper.synthesize_narration(narration_src, \"tmp/voice_long.mp3\") if voiceover else None\n    return ffmpeg_renderer.render_mp4(bg_video_path=bg_path, output_mp4=output_mp4, title_text=plan[\"overlay\"][\"reference\"], body_text=narration_src, duration=duration, width=1920, height=1080, audio_path=audio_path)\n\ndef run(*args, **kwargs):\n    if kwargs.get(\"render\"):\n        return render_long_mp4(collection=kwargs.get(\"collection\", \"bukhari\"), hadis_number=kwargs.get(\"hadis_number\", 1), query=kwargs.get(\"query\", \"calm mosque night sky\"), output_mp4=kwargs.get(\"output_mp4\", \"output/long_hadis.mp4\"), duration=kwargs.get(\"duration\", 180), voiceover=kwargs.get(\"voiceover\", True))\n    return prepare_long_render_plan(collection=kwargs.get(\"collection\", \"bukhari\"), hadis_number=kwargs.get(\"hadis_number\", 1), query=kwargs.get(\"query\", \"calm mosque night sky\"))\n", encoding="utf-8")'
+          printf '%s' 'IiIiUHJvdmlkZXI6IEdpdEh1YiB0b2tlbiBhbmQgYXV0aCBoZWxwZXIuIiIiCmltcG9ydCBvcwoKZGVmIGdldF9naXRodWJfdG9rZW4oKSAtPiBzdHI6CiAgICB0b2tlbiA9IChvcy5nZXRlbnYoIlRPS0VOX0dJVEhVQiIpIG9yIG9zLmdldGVudigiR0lUSFVCX1RPS0VOKSIgb3IgIiIpLnN0cmlwKCkKICAgIGlmIG5vdCB0b2tlbjoKICAgICAgICByYWlzZSBSdW50aW1lRXJyb3IoIlRPS0VOX0dJVEhVQiBpcyBub3Qgc2V0LiIpCiAgICByZXR1cm4gdG9rZW4KCmRlZiBnZXRfYXV0aF9oZWFkZXJzKCkgLT4gZGljdDoKICAgIHJldHVybiB7IkF1dGhvcml6YXRpb24iOiBmIkJlYXJlciB7Z2V0X2dpdGh1Yl90b2tlbigpfSIsICJBY2NlcHQiOiAiYXBwbGljYXRpb24vdm5kLmdpdGh1Yitqc29uIn0KCmRlZiBydW4oKmFyZ3MsICoqZ3dhcmdzKToKICAgIHJldHVybiBnZXRfYXV0aF9oZWFkZXJzKCkK' | base64 -d > Provider/github_auth.py
 
-          python3 -c 'import pathlib; pathlib.Path("home/Hadis/Short_1m_to_3m/Short_Render/render_short.py").write_text("from home.Common import ffmpeg_renderer, voiceover_helper\nfrom home.Hadis.Long_3m_to_10m.Long_Render import background_video, trilingual_overlay, word_swapper\nfrom home.Hadis.Short_1m_to_3m.Fetching import hadis_short_fetch\n\ndef prepare_short_render_plan(collection=\"bukhari\", hadis_number=1, query=\"peaceful islamic architecture\"):\n    hadis = hadis_short_fetch.fetch_short_hadis(collection=collection, hadis_number=hadis_number)\n    overlay = trilingual_overlay.build_overlay_payload(arabic=hadis.get(\"arabic\", \"\"), hindi=hadis.get(\"hindi\", \"\"), english=hadis.get(\"english\", \"\"), reference=f\"{collection.title()} #{hadis_number} (Short)\")\n    segments = word_swapper.build_segments(hadis.get(\"hindi\") or hadis.get(\"english\") or \"\", words_per_segment=4)\n    video = background_video.pick_background_video(query=query)\n    return {\"format\": \"short_1m_to_3m\", \"hadis\": hadis, \"overlay\": overlay, \"segments\": segments, \"background_video\": video}\n\ndef render_short_mp4(collection=\"bukhari\", hadis_number=1, query=\"peaceful islamic architecture\", output_mp4=\"output/short_hadis.mp4\", duration=90, voiceover=True):\n    plan = prepare_short_render_plan(collection=collection, hadis_number=hadis_number, query=query)\n    bg_url = (plan.get(\"background_video\") or {}).get(\"url\")\n    if not bg_url:\n        raise RuntimeError(\"Background video URL missing for short render.\")\n    bg_path = ffmpeg_renderer.download_media(bg_url, \"tmp/bg_short.mp4\")\n    narration_src = plan[\"hadis\"].get(\"hindi\") or plan[\"hadis\"].get(\"english\") or \"\"\n    audio_path = voiceover_helper.synthesize_narration(narration_src, \"tmp/voice_short.mp3\") if voiceover else None\n    return ffmpeg_renderer.render_mp4(bg_video_path=bg_path, output_mp4=output_mp4, title_text=plan[\"overlay\"][\"reference\"], body_text=narration_src, duration=duration, width=1080, height=1920, audio_path=audio_path)\n\ndef run(*args, **kwargs):\n    if kwargs.get(\"render\"):\n        return render_short_mp4(collection=kwargs.get(\"collection\", \"bukhari\"), hadis_number=kwargs.get(\"hadis_number\", 1), query=kwargs.get(\"query\", \"peaceful islamic architecture\"), output_mp4=kwargs.get(\"output_mp4\", \"output/short_hadis.mp4\"), duration=kwargs.get(\"duration\", 90), voiceover=kwargs.get(\"voiceover\", True))\n    return prepare_short_render_plan(collection=kwargs.get(\"collection\", \"bukhari\"), hadis_number=kwargs.get(\"hadis_number\", 1), query=kwargs.get(\"query\", \"peaceful islamic architecture\"))\n", encoding="utf-8")'
+          printf '%s' 'IiIiUHJvdmlkZXI6IEdyb3EgaGVscGVyLiIiIgppbXBvcnQganNvbiwgb3MsIHVybGxpYi5yZXF1ZXN0CgpkZWYgZ2VuZXJhdGVfdGV4dChwcm9tcHQ6IHN0ciwgbW9kZWw6IHN0ciA9ICJsbGFtYS0zLjMtNzBiLXZlcnNhdGlsZSIpIC0+IHN0cjoKICAgIGtleSA9IG9zLmdldGVudigiR1JPUV9BUElfS0VZIiwgIiIpLnN0cmlwKCkKICAgIGlmIG5vdCBrZXk6CiAgICAgICAgcmFpc2UgUnVudGltZUVycm9yKCJHUk9RX0FQSV9LRVkgbm90IHNldCIpCiAgICB1cmwgPSAiaHR0cHM6Ly9hcGkuZ3JvcS5jb20vb3BlbmFpL3YxL2NoYXQvY29tcGxldGlvbnMiCiAgICBib2R5ID0ganNvbi5kdW1wcyh7Im1vZGVsIjogbW9kZWwsICJtZXNzYWdlcyI6IFt7InJvbGUiOiAidXNlciIsICJjb250ZW50IjogcHJvbXB0fV19KS5lbmNvZGUoInV0Zi04IikKICAgIHJlcSA9IHVybGxpYi5yZXF1ZXN0LlJlcXVlc3QodXJsLCBkYXRhPWJvZHksIGhlYWRlcnM9eyJDb250ZW50LVR5cGUiOiAiYXBwbGljYXRpb24vanNvbiIsICJBdXRob3JpemF0aW9uIjogZiJCZWFyZXIge2tleX0ifSwgbWV0aG9kPSJQT1NUIikKICAgIHdpdGggdXJsbGliLnJlcXVlc3QudXJsb3BlbihyZXEsIHRpbWVvdXQ9MzApIGFzIHJlc3A6CiAgICAgICAgZGF0YSA9IGpzb24ubG9hZHMoZXNwLnJlYWQoKS5kZWNvZGUoInV0Zi04IikgcmVwbGFjZSgiZXNwIiwgInJlc3AiKSkKICAgICAgICByZXR1cm4gKGRhdGEuZ2V0KCJjaG9pY2VzIikgb3IgW10pWzBdLmdldCgibWVzc2FnZSIsIHt9KS5nZXQoImNvbnRlbnQiLCAiIikuc3RyaXAoKQoKZGVmIHJ1bigqYXJncywgKiprd2FyZ3MpOgogICAgcHJvbXB0ID0ga3dhcmdzLmdldCgicHJvbXB0Iikgb3IgKGFyZ3NbMF0gaWYgYXJncyBlbHNlICIiKQogICAgcmV0dXJuIGdlbmVyYXRlX3RleHQocHJvbXB0LCBtb2RlbD1rd2FyZ3MuZ2V0KCJtb2RlbCIsICJsbGFtYS0zLjMtNzBiLXZlcnNhdGlsZSIpKQo=' | base64 -d > Provider/groq.py
 
-          python3 -c 'import pathlib; pathlib.Path("home/Hadis/Story_30s_to_55s/Story_Render/render_story.py").write_text("from home.Common import ffmpeg_renderer, voiceover_helper\nfrom home.Hadis.Long_3m_to_10m.Long_Render import background_video, trilingual_overlay, word_swapper\nfrom home.Hadis.Story_30s_to_55s.Fetching import hadis_story_fetch\n\ndef prepare_story_render_plan(collection=\"bukhari\", hadis_number=1, query=\"golden hour sky clouds\"):\n    hadis = hadis_story_fetch.fetch_story_hadis(collection=collection, hadis_number=hadis_number)\n    overlay = trilingual_overlay.build_overlay_payload(arabic=hadis.get(\"arabic\", \"\"), hindi=hadis.get(\"hindi\", \"\"), english=hadis.get(\"english\", \"\"), reference=f\"{collection.title()} #{hadis_number} (Story)\")\n    segments = word_swapper.build_segments(hadis.get(\"hindi\") or hadis.get(\"english\") or \"\", words_per_segment=3)\n    video = background_video.pick_background_video(query=query)\n    return {\"format\": \"story_30s_to_55s\", \"aspect_ratio\": \"9:16\", \"hadis\": hadis, \"overlay\": overlay, \"segments\": segments, \"background_video\": video}\n\ndef render_story_mp4(collection=\"bukhari\", hadis_number=1, query=\"golden hour sky clouds\", output_mp4=\"output/story_hadis.mp4\", duration=40, voiceover=True):\n    plan = prepare_story_render_plan(collection=collection, hadis_number=hadis_number, query=query)\n    bg_url = (plan.get(\"background_video\") or {}).get(\"url\")\n    if not bg_url:\n        raise RuntimeError(\"Background video URL missing for story render.\")\n    bg_path = ffmpeg_renderer.download_media(bg_url, \"tmp/bg_story.mp4\")\n    narration_src = plan[\"hadis\"].get(\"hindi\") or plan[\"hadis\"].get(\"english\") or \"\"\n    audio_path = voiceover_helper.synthesize_narration(narration_src, \"tmp/voice_story.mp3\") if voiceover else None\n    return ffmpeg_renderer.render_mp4(bg_video_path=bg_path, output_mp4=output_mp4, title_text=plan[\"overlay\"][\"reference\"], body_text=narration_src, duration=duration, width=1080, height=1920, audio_path=audio_path)\n\ndef run(*args, **kwargs):\n    if kwargs.get(\"render\"):\n        return render_story_mp4(collection=kwargs.get(\"collection\", \"bukhari\"), hadis_number=kwargs.get(\"hadis_number\", 1), query=kwargs.get(\"query\", \"golden hour sky clouds\"), output_mp4=kwargs.get(\"output_mp4\", \"output/story_hadis.mp4\"), duration=kwargs.get(\"duration\", 40), voiceover=kwargs.get(\"voiceover\", True))\n    return prepare_story_render_plan(collection=kwargs.get(\"collection\", \"bukhari\"), hadis_number=kwargs.get(\"hadis_number\", 1), query=kwargs.get(\"query\", \"golden hour sky clouds\"))\n", encoding="utf-8")'
+          printf '%s' 'IiIiUHJvdmlkZXI6IE9wZW5Sb3V0ZXIgY2hhdCBoZWxwZXIuIiIiCmltcG9ydCBqc29uLCBvcywgdXJsbGliLnJlcXVlc3QKCmRlZiBnZW5lcmF0ZV90ZXh0KHByb21wdDogc3RyLCBtb2RlbDogc3RyID0gIm9wZW5yb3V0ZXIvZnJlZSIpIC0+IHN0cjoKICAgIGtleSA9IG9zLmdldGVudigiT1BFTlJPVVRFUl9BUElfS0VZIiwgIiIpLnN0cmlwKCkKICAgIGlmIG5vdCBrZXk6CiAgICAgICAgcmFpc2UgUnVudGltZUVycm9yKCJPUENOUk9VVEVSX0FQSV9LRVkgbm90IHNldC4iKQogICAgdXJsID0gImh0dHBzOi8vb3BlbnJvdXRlci5haS9hcGkvdjEvY2hhdC9jb21wbGV0aW9ucyIKICAgIGJvZHkgPSBqc29uLmR1bXBzKHsibW9kZWwiOiBtb2RlbCwgIm1lc3NhZ2VzIjogW3sicm9sZSI6ICJ1c2VyIiwgImNvbnRlbnQiOiBwcm9tcHR9XX0pLmVuY29kZSgidXRmLTgiKQogICAgcmVxID0gdXJsbGliLnJlcXVlc3QuUmVxdWVzdCh1cmwsIGRhdGE9Ym9keSwgaGVhZGVycz17IkNvbnRlbnQtVHlwZSI6ICJhcHBsaWNhdGlvbi9qc29uIiwgIkF1dGhvcml6YXRpb24iOiBmIkJlYXJlciB7a2V5fSJ9LCBtZXRob2Q9IlBPU1QiKQogICAgd2l0aCB1cmxsaWIucmVxdWVzdC51cmxvcGVuKHJlcSwgdGltZW91dD0zMCkgYXMgcmVzcDoKICAgICAgICBkYXRhID0ganNvbi5sb2FkcyhyZXNwLnJlYWQoKS5kZWNvZGUoInV0Zi04IikpCiAgICAgICAgcmV0dXJuIChkYXRhLmdldCgiY2hvaWNlcyIpIG9yIFtdKVswXS5nZXQoIm1lc3NhZ2UiLCB7fSkuZ2V0KCJjb250ZW50IiwgIiIpLnN0cmlwKCkKCmRlZiBydW4oKmFyZ3MsICoqZ3dhcmdzKToKICAgIHByb21wdCA9IGt3YXJncy5nZXQoInByb21wdCIpIG9yIChhcmdzWzBdIGlmIGFyZ3MgZWxzZSAiIikKICAgIHJldHVybiBnZW5lcmF0ZV90ZXh0KHByb21wdCwgbW9kZWw9a3dhcmdzLmdldCgibW9kZWwiLCAib3BlbnJvdXRlci9mcmVlIikpCg==' | base64 -d > Provider/openrouter.py
+
+          python3 - <<'PY'
+          import pathlib
+
+          files = {
+              "Provider/ummah.py": '''"""Provider: Hadith API helper."""
+import json
+import os
+import urllib.parse
+import urllib.request
+
+
+def fetch_hadis(collection: str = "bukhari", hadis_number: int = 1) -> dict:
+    col = urllib.parse.quote((collection or "bukhari").strip().lower())
+    num = max(1, int(hadis_number))
+    api_key = (os.getenv("UMMAH_API_KEY") or "").strip()
+    url = f"https://api.sunnah.com/v1/collections/{col}/hadiths/{num}"
+    headers = {"Accept": "application/json", "User-Agent": "SawajstudioBot/1.0"}
+    if api_key:
+        headers["x-api-key"] = api_key
+    req = urllib.request.Request(url, headers=headers)
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        payload = json.loads(resp.read().decode("utf-8"))
+    hadiths = payload.get("hadiths") or ([payload] if isinstance(payload, dict) else [])
+    first = hadiths[0] if hadiths else payload
+    arabic = ""
+    english = ""
+    if isinstance(first, dict):
+        for body in (first.get("hadith") or []):
+            if isinstance(body, dict):
+                lang = str(body.get("lang") or "").lower()
+                txt = str(body.get("body") or "").strip()
+                if lang == "ar" and not arabic:
+                    arabic = txt
+                elif lang in ("en", "eng") and not english:
+                    english = txt
+        arabic = arabic or str(first.get("arabic") or first.get("text") or "").strip()
+        english = english or str(first.get("english") or "").strip()
+    return {
+        "collection": collection,
+        "hadis_number": num,
+        "arabic": arabic,
+        "text": arabic or english,
+        "english": english,
+    }
+
+
+def run(*args, **kwargs):
+    return fetch_hadis(
+        collection=kwargs.get("collection", "bukhari"),
+        hadis_number=kwargs.get("hadis_number", 1),
+    )
+''',
+              "Provider/text_fallback.py": '''"""Provider: Multi-provider text generation fallback chain."""
+from Provider import gemini, groq, openrouter
+
+
+def generate_with_fallback(prompt: str, model: str | None = None) -> dict:
+    providers = [
+        ("gemini", lambda p: gemini.generate_text(p, model=model or "gemini-2.5-flash")),
+        ("groq", lambda p: groq.generate_text(p, model=model or "llama-3.3-70b-versatile")),
+        ("openrouter", lambda p: openrouter.generate_text(p, model=model or "openrouter/free")),
+    ]
+    errors = []
+    for name, fn in providers:
+        try:
+            text = (fn(prompt) or "").strip()
+            if text:
+                return {"provider": name, "text": text}
+        except Exception as exc:
+            errors.append(f"{name}: {exc}")
+    raise RuntimeError("All text providers failed: " + " | ".join(errors))
+
+
+def run(*args, **kwargs):
+    prompt = kwargs.get("prompt") or (args[0] if args else "")
+    return generate_with_fallback(prompt=prompt, model=kwargs.get("model"))
+''',
+              "Provider/pexels.py": '''"""Provider: Pexels video search helper."""
+import json
+import os
+import urllib.parse
+import urllib.request
+
+
+def search_videos(query: str = "calm mosque night sky", per_page: int = 5) -> list[dict]:
+    key = (os.getenv("PEXELS_API_KEY") or "").strip()
+    if not key:
+        raise RuntimeError("PEXELS_API_KEY not set")
+    q = urllib.parse.quote((query or "calm mosque night sky").strip())
+    url = f"https://api.pexels.com/videos/search?query={q}&per_page={max(1, int(per_page))}"
+    req = urllib.request.Request(url, headers={"Authorization": key, "User-Agent": "SawajstudioBot/1.0"})
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    results = []
+    for vid in data.get("videos") or []:
+        files = vid.get("video_files") or []
+        best = next((f for f in files if f.get("link")), None)
+        if best:
+            results.append({
+                "provider": "pexels",
+                "id": vid.get("id"),
+                "url": best.get("link"),
+                "width": best.get("width"),
+                "height": best.get("height"),
+            })
+    return results
+
+
+def run(*args, **kwargs):
+    query = kwargs.get("query") or (args[0] if args else "calm mosque night sky")
+    return search_videos(query=query, per_page=kwargs.get("per_page", 5))
+''',
+              "Provider/pixabay.py": '''"""Provider: Pixabay video search helper."""
+import json
+import os
+import urllib.parse
+import urllib.request
+
+
+def search_videos(query: str = "calm mosque night sky", per_page: int = 5) -> list[dict]:
+    key = (os.getenv("PIXABAY_API_KEY") or "").strip()
+    if not key:
+        raise RuntimeError("PIXABAY_API_KEY not set")
+    q = urllib.parse.quote((query or "calm mosque night sky").strip())
+    url = f"https://pixabay.com/api/videos/?key={key}&q={q}&per_page={max(1, int(per_page))}"
+    req = urllib.request.Request(url, headers={"User-Agent": "SawajstudioBot/1.0"})
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    results = []
+    for hit in data.get("hits") or []:
+        videos = hit.get("videos") or {}
+        chosen = videos.get("large") or videos.get("medium") or videos.get("small") or {}
+        if chosen.get("url"):
+            results.append({
+                "provider": "pixabay",
+                "id": hit.get("id"),
+                "url": chosen.get("url"),
+                "width": chosen.get("width"),
+                "height": chosen.get("height"),
+            })
+    return results
+
+
+def run(*args, **kwargs):
+    query = kwargs.get("query") or (args[0] if args else "calm mosque night sky")
+    return search_videos(query=query, per_page=kwargs.get("per_page", 5))
+''',
+              "Provider/elevenlabs.py": '''"""Provider: ElevenLabs text-to-speech helper."""
+import json
+import os
+import urllib.request
+
+
+def text_to_speech(text: str, voice_id: str | None = None, model_id: str = "eleven_multilingual_v2") -> bytes:
+    api_key = (os.getenv("ELEVENLABS_API_KEY") or "").strip()
+    if not api_key:
+        raise RuntimeError("ELEVENLABS_API_KEY not set")
+    vid = (voice_id or os.getenv("ELEVENLABS_VOICE_ID") or "21m00Tcm4TlvDq8ikWAM").strip()
+    url = f"https://api.elevenlabs.io/v1/text-to-speech/{vid}"
+    body = json.dumps({
+        "text": (text or "").strip(),
+        "model_id": model_id,
+    }).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=body,
+        headers={
+            "xi-api-key": api_key,
+            "Content-Type": "application/json",
+            "Accept": "audio/mpeg",
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=45) as resp:
+        return resp.read()
+
+
+def run(*args, **kwargs):
+    text = kwargs.get("text") or (args[0] if args else "")
+    return text_to_speech(text=text, voice_id=kwargs.get("voice_id"), model_id=kwargs.get("model_id", "eleven_multilingual_v2"))
+''',
+              "Provider/telegram_notify.py": '''"""Provider: Telegram Bot message sender."""
+import json
+import os
+import urllib.request
+
+
+def send_message(text: str, chat_id: str | None = None, token: str | None = None) -> dict:
+    bot_token = (token or os.getenv("TELEGRAM_API_REPORT_TOKEN") or os.getenv("TELEGRAM_TOKEN") or "").strip()
+    target_chat = (chat_id or os.getenv("TELEGRAM_API_REPORT_CHAT_ID") or os.getenv("TELEGRAM_CHAT_ID") or "").strip()
+    if not bot_token or not target_chat:
+        raise RuntimeError("Telegram token or chat_id not set")
+    url = f"https://api.telegram.org/bot{bot_token}/sendMessage"
+    body = json.dumps({"chat_id": target_chat, "text": str(text or "").strip()}).encode("utf-8")
+    req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"}, method="POST")
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def run(*args, **kwargs):
+    text = kwargs.get("text") or (args[0] if args else "")
+    return send_message(text=text, chat_id=kwargs.get("chat_id"), token=kwargs.get("token"))
+''',
+              "home/Hadis/Long_3m_to_10m/Gdrive_Upload/upload_drive.py": '''"""Hadis Long Gdrive Upload: Multipart file upload to Google Drive."""
+import json
+import os
+import urllib.error
+import urllib.request
+
+
+def upload_file(file_path: str, folder_id: str | None = None, access_token: str | None = None) -> dict:
+    token = (access_token or os.getenv("GDRIVE_ACCESS_TOKEN") or "").strip()
+    if not token:
+        raise RuntimeError("GDRIVE_ACCESS_TOKEN is not set.")
+    if not os.path.isfile(file_path):
+        raise FileNotFoundError(f"File not found: {file_path}")
+    target_folder = (folder_id or os.getenv("GDRIVE_FOLDER_ID") or "").strip()
+    filename = os.path.basename(file_path)
+    metadata = {"name": filename}
+    if target_folder:
+        metadata["parents"] = [target_folder]
+    boundary = "SawajstudioDriveBoundary7MA4YWxkTrZu0gW"
+    with open(file_path, "rb") as f:
+        file_bytes = f.read()
+    body = (
+        f"--{boundary}\\r\\n"
+        "Content-Type: application/json; charset=UTF-8\\r\\n\\r\\n"
+        f"{json.dumps(metadata)}\\r\\n"
+        f"--{boundary}\\r\\n"
+        "Content-Type: application/octet-stream\\r\\n\\r\\n"
+    ).encode("utf-8") + file_bytes + f"\\r\\n--{boundary}--\\r\\n".encode("utf-8")
+    url = "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart"
+    req = urllib.request.Request(
+        url,
+        data=body,
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": f"multipart/related; boundary={boundary}",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", errors="replace")
+        raise RuntimeError(f"Google Drive upload failed ({exc.code}): {detail}") from exc
+
+
+def run(*args, **kwargs):
+    file_path = kwargs.get("file_path") or (args[0] if args else "")
+    if not file_path:
+        raise ValueError("file_path is required for upload_drive.run()")
+    return upload_file(
+        file_path=file_path,
+        folder_id=kwargs.get("folder_id"),
+        access_token=kwargs.get("access_token"),
+    )
+''',
+          }
+
+          for rel_path, content in files.items():
+              p = pathlib.Path(rel_path)
+              p.parent.mkdir(parents=True, exist_ok=True)
+              p.write_text(content.lstrip("\n"), encoding="utf-8")
+          print("Updated core Provider and Gdrive upload modules.")
+          PY
 
       - name: Commit and push using TOKEN_GITHUB
         env:
@@ -39,10 +305,10 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git remote set-url origin "https://x-access-token:${TOKEN_GITHUB}@github.com/${GITHUB_REPOSITORY}.git"
-          git add home/
+          git add Provider/ home/Hadis/Long_3m_to_10m/Gdrive_Upload/upload_drive.py
           if git diff --staged --quiet; then
             echo "No changes to commit."
           else
-            git commit -m "feat(voiceover): add ElevenLabs narration helper and wire into renderers"
+            git commit -m "feat(providers): implement ummah, text_fallback, pexels, pixabay, elevenlabs, telegram_notify and gdrive upload"
             git push origin HEAD
           fi
