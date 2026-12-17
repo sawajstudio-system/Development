@@ -1,0 +1,46 @@
+name: Implement Intro, CTA and Outro Renderers
+
+on:
+  workflow_dispatch:
+
+jobs:
+  implement-scene-renderers:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.TOKEN_GITHUB }}
+
+      - name: Write Intro, CTA and Outro render modules
+        env:
+          TOKEN_GITHUB: ${{ secrets.TOKEN_GITHUB }}
+        run: |
+          set -e
+          mkdir -p home/Intro_1sec3/Intro_Render home/CTA_3sec8/CTA_Render home/Outro_1sec2/Outro_Render
+
+          python3 -c 'import pathlib; pathlib.Path("home/Intro_1sec3/Intro_Render/render_intro.py").write_text("from home.Common import ffmpeg_renderer\nfrom home.Intro import intro_builder\n\ndef build_intro_plan(title=\"Sawajstudio Hadis\", subtitle=\"Arabic • Hindi • English\", duration=3):\n    scene = intro_builder.build_intro(title=title, subtitle=subtitle)\n    scene[\"duration\"] = max(1, int(duration))\n    return scene\n\ndef render_intro_mp4(bg_video_path, output_mp4=\"output/intro.mp4\", title=\"Sawajstudio Hadis\", subtitle=\"Arabic • Hindi • English\", duration=3, width=1080, height=1920):\n    plan = build_intro_plan(title=title, subtitle=subtitle, duration=duration)\n    return ffmpeg_renderer.render_mp4(bg_video_path=bg_video_path, output_mp4=output_mp4, title_text=plan[\"title\"], body_text=plan[\"subtitle\"], duration=plan[\"duration\"], width=width, height=height, lang=\"english\")\n\ndef run(*args, **kwargs):\n    if kwargs.get(\"render\") and kwargs.get(\"bg_video_path\"):\n        return render_intro_mp4(bg_video_path=kwargs[\"bg_video_path\"], output_mp4=kwargs.get(\"output_mp4\", \"output/intro.mp4\"), title=kwargs.get(\"title\", \"Sawajstudio Hadis\"), subtitle=kwargs.get(\"subtitle\", \"Arabic • Hindi • English\"), duration=kwargs.get(\"duration\", 3), width=kwargs.get(\"width\", 1080), height=kwargs.get(\"height\", 1920))\n    return build_intro_plan(title=kwargs.get(\"title\", \"Sawajstudio Hadis\"), subtitle=kwargs.get(\"subtitle\", \"Arabic • Hindi • English\"), duration=kwargs.get(\"duration\", 3))\n", encoding="utf-8")'
+
+          python3 -c 'import pathlib; pathlib.Path("home/CTA_3sec8/CTA_Render/render_cta.py").write_text("from home.CTA import cta_builder\nfrom home.Common import ffmpeg_renderer\n\ndef build_cta_plan(message=\"Subscribe for daily trilingual Hadis\", duration=8):\n    scene = cta_builder.build_cta(message=message)\n    scene[\"duration\"] = max(1, int(duration))\n    return scene\n\ndef render_cta_mp4(bg_video_path, output_mp4=\"output/cta.mp4\", message=\"Subscribe for daily trilingual Hadis\", duration=8, width=1080, height=1920):\n    plan = build_cta_plan(message=message, duration=duration)\n    return ffmpeg_renderer.render_mp4(bg_video_path=bg_video_path, output_mp4=output_mp4, title_text=\"Join Sawajstudio\", body_text=plan[\"message\"], duration=plan[\"duration\"], width=width, height=height, lang=\"english\")\n\ndef run(*args, **kwargs):\n    if kwargs.get(\"render\") and kwargs.get(\"bg_video_path\"):\n        return render_cta_mp4(bg_video_path=kwargs[\"bg_video_path\"], output_mp4=kwargs.get(\"output_mp4\", \"output/cta.mp4\"), message=kwargs.get(\"message\", \"Subscribe for daily trilingual Hadis\"), duration=kwargs.get(\"duration\", 8), width=kwargs.get(\"width\", 1080), height=kwargs.get(\"height\", 1920))\n    return build_cta_plan(message=kwargs.get(\"message\", \"Subscribe for daily trilingual Hadis\"), duration=kwargs.get(\"duration\", 8))\n", encoding="utf-8")'
+
+          python3 -c 'import pathlib; pathlib.Path("home/Outro_1sec2/Outro_Render/render_outro.py").write_text("from home.Common import ffmpeg_renderer\nfrom home.Outro import outro_builder\n\ndef build_outro_plan(closing_text=\"JazakAllah Khair for watching\", duration=2):\n    scene = outro_builder.build_outro(closing_text=closing_text)\n    scene[\"duration\"] = max(1, int(duration))\n    return scene\n\ndef render_outro_mp4(bg_video_path, output_mp4=\"output/outro.mp4\", closing_text=\"JazakAllah Khair for watching\", duration=2, width=1080, height=1920):\n    plan = build_outro_plan(closing_text=closing_text, duration=duration)\n    return ffmpeg_renderer.render_mp4(bg_video_path=bg_video_path, output_mp4=output_mp4, title_text=\"Sawajstudio Hadis\", body_text=plan[\"closing_text\"], duration=plan[\"duration\"], width=width, height=height, lang=\"english\")\n\ndef run(*args, **kwargs):\n    if kwargs.get(\"render\") and kwargs.get(\"bg_video_path\"):\n        return render_outro_mp4(bg_video_path=kwargs[\"bg_video_path\"], output_mp4=kwargs.get(\"output_mp4\", \"output/outro.mp4\"), closing_text=kwargs.get(\"closing_text\", \"JazakAllah Khair for watching\"), duration=kwargs.get(\"duration\", 2), width=kwargs.get(\"width\", 1080), height=kwargs.get(\"height\", 1920))\n    return build_outro_plan(closing_text=kwargs.get(\"closing_text\", \"JazakAllah Khair for watching\"), duration=kwargs.get(\"duration\", 2))\n", encoding="utf-8")'
+
+      - name: Commit and push using TOKEN_GITHUB
+        env:
+          TOKEN_GITHUB: ${{ secrets.TOKEN_GITHUB }}
+        run: |
+          set -e
+          if [ -z "$TOKEN_GITHUB" ]; then
+            echo "Error: TOKEN_GITHUB secret is empty or missing."
+            exit 1
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote set-url origin "https://x-access-token:${TOKEN_GITHUB}@github.com/${GITHUB_REPOSITORY}.git"
+          git add home/Intro_1sec3/Intro_Render/render_intro.py home/CTA_3sec8/CTA_Render/render_cta.py home/Outro_1sec2/Outro_Render/render_outro.py
+          if git diff --staged --quiet; then
+            echo "No changes to commit."
+          else
+            git commit -m "feat(scenes): implement render_intro, render_cta and render_outro modules"
+            git push origin HEAD
+          fi
