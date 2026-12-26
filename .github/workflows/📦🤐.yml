@@ -1,18 +1,18 @@
-name: 🤐branch-txt-zip-export
+name: 🤐txt-zip
 
 on:
   workflow_dispatch:
     inputs:
       export_txt:
-        description: "TXT file banayein? (Har branch ka alag folder structure + full source code, 1 file me, NO MIX)"
+        description: "TXT parts banayein? (Har branch ka alag tree + EVERY file, NO SKIP, NO MIX)"
         type: boolean
         default: true
       export_zip:
-        description: "ZIP file banayein? (Har branch ka alag folder, 1 zip me, NO MIX)"
+        description: "ZIP parts banayein? (Har branch ka alag folder + EVERY file, NO SKIP, NO MIX)"
         type: boolean
         default: true
       include_assets:
-        description: "Asset branch (VIDEO_asset.branch_factory) ko alag section/folder ke roop me shamil karein?"
+        description: "Asset branch (VIDEO_asset.branch_factory / fallback) shamil karein?"
         type: boolean
         default: true
       export_all_factories:
@@ -43,6 +43,26 @@ on:
         description: "OUTRO_VIDEO.branch_factory"
         type: boolean
         default: false
+      custom_branches:
+        description: "Optional branches (comma/newline/space separated; blank = checkboxes)"
+        type: string
+        default: ""
+      include_raw_binaries_in_txt:
+        description: "Binary/asset files ka base64 dump bhi TXT me dalein? (true = kuch bhi miss nahi hoga, parts badh sakte hain)"
+        type: boolean
+        default: true
+      strict_lfs:
+        description: "Git LFS pull fail ho to workflow fail karein?"
+        type: boolean
+        default: true
+      part_size_mb:
+        description: "Max part size in MB (1-49; Telegram safe <= 48)"
+        type: string
+        default: "45"
+      retention_days:
+        description: "Artifact retention days"
+        type: string
+        default: "14"
 
 permissions:
   contents: read
@@ -53,13 +73,12 @@ concurrency:
 
 jobs:
   export_txt_zip:
-    name: "Export Separate Branches (NO MIX) into 1 File"
+    name: "Export Separate Branches (ZERO SKIP, NO MIX)"
     runs-on: ubuntu-latest
     timeout-minutes: 180
     env:
       OWNER: ${{ github.repository_owner }}
       REPO_NAME: "Development"
-      GH_TOKEN: ${{ secrets.TOKEN_GITHUB || github.token }}
       TOKEN_GITHUB: ${{ secrets.TOKEN_GITHUB || github.token }}
       TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_API_REPORT_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_API_REPORT_CHAT_ID }}
@@ -73,36 +92,39 @@ jobs:
       INCLUDE_CTA_VIDEO: ${{ inputs.include_cta_video }}
       INCLUDE_INTRO_VIDEO: ${{ inputs.include_intro_video }}
       INCLUDE_OUTRO_VIDEO: ${{ inputs.include_outro_video }}
-      PART_SIZE_MB: "45"
+      CUSTOM_BRANCHES: ${{ inputs.custom_branches }}
+      INCLUDE_RAW_BINARIES_IN_TXT: ${{ inputs.include_raw_binaries_in_txt }}
+      STRICT_LFS: ${{ inputs.strict_lfs }}
+      PART_SIZE_MB: ${{ inputs.part_size_mb }}
 
     steps:
       - name: Setup Environment
         shell: bash
         run: |
           set -Eeuo pipefail
-
           test -n "${TOKEN_GITHUB:-}" || { echo "::error::TOKEN_GITHUB / github.token missing."; exit 1; }
           if [ "$EXPORT_TXT" != "true" ] && [ "$EXPORT_ZIP" != "true" ]; then
             echo "::error::Kam se kam ek option tick karein: export_txt ya export_zip."
             exit 1
           fi
+          if ! [[ "${PART_SIZE_MB}" =~ ^[0-9]+$ ]] || [ "${PART_SIZE_MB}" -lt 1 ] || [ "${PART_SIZE_MB}" -gt 49 ]; then
+            echo "::error::part_size_mb 1 se 49 ke beech hona chahiye."
+            exit 1
+          fi
 
           missing_pkgs=()
-          for pkg in git git-lfs zip curl python3; do
-            if ! command -v "$pkg" >/dev/null 2>&1; then
-              missing_pkgs+=("$pkg")
-            fi
+          for pkg in git git-lfs zip curl python3 jq; do
+            command -v "$pkg" >/dev/null 2>&1 || missing_pkgs+=("$pkg")
           done
-
           if [ "${#missing_pkgs[@]}" -gt 0 ]; then
             sudo apt-get update -qq
             sudo apt-get install -y --no-install-recommends "${missing_pkgs[@]}" >/dev/null
           fi
 
           git lfs install --skip-repo >/dev/null 2>&1 || true
-          mkdir -p "$RUNNER_TEMP/export_bundle/txt" "$RUNNER_TEMP/export_bundle/zip"
+          mkdir -p "$RUNNER_TEMP/export_bundle/txt" "$RUNNER_TEMP/export_bundle/zip" "$RUNNER_TEMP/export_bundle/meta"
 
-      - name: Stage Each Branch Separately (NO MIX)
+      - name: Stage Every Branch Completely (ZERO SKIP, NO MIX)
         id: stage
         shell: bash
         run: |
@@ -112,72 +134,100 @@ jobs:
           rm -rf "$STAGE_DIR"
           mkdir -p "$STAGE_DIR"
 
-          AUTH_B64=$(printf 'x-access-token:%s' "$TOKEN_GITHUB" | base64 -w 0)
-          trap 'unset AUTH_B64 || true' EXIT
+          ASKPASS_SCRIPT="$RUNNER_TEMP/git-askpass.sh"
+          cat > "$ASKPASS_SCRIPT" <<'EOF'
+          #!/usr/bin/env sh
+          case "$1" in
+            *Username*) printf '%s\n' "x-access-token" ;;
+            *) printf '%s\n' "${TOKEN_GITHUB}" ;;
+          esac
+          EOF
+          chmod 700 "$ASKPASS_SCRIPT"
+          trap 'rm -f "$ASKPASS_SCRIPT" || true' EXIT
+
+          export GIT_ASKPASS="$ASKPASS_SCRIPT"
+          export GIT_TERMINAL_PROMPT=0
 
           REPO_URL="https://github.com/${OWNER}/${REPO_NAME}.git"
           TARGET_BRANCHES=()
 
-          if [ "$EXPORT_ALL_FACTORIES" = "true" ]; then
-            TARGET_BRANCHES=(
-              "LONG_VIDEO.branch_factory"
-              "STORY_VIDEO.branch_factory"
-              "SHORT_VIDEO.branch_factory"
-              "CTA_VIDEO.branch_factory"
-              "INTRO_VIDEO.branch_factory"
-              "OUTRO_VIDEO.branch_factory"
-            )
+          if [ -n "${CUSTOM_BRANCHES// /}" ]; then
+            while IFS= read -r br; do
+              [ -n "$br" ] && TARGET_BRANCHES+=("$br")
+            done < <(printf '%s\n' "$CUSTOM_BRANCHES" | tr ',;\r' '\n\n ' | xargs -n1 2>/dev/null | awk 'NF && !seen[$0]++')
           else
-            [ "$INCLUDE_LONG_VIDEO" = "true" ]  && TARGET_BRANCHES+=("LONG_VIDEO.branch_factory")
-            [ "$INCLUDE_STORY_VIDEO" = "true" ] && TARGET_BRANCHES+=("STORY_VIDEO.branch_factory")
-            [ "$INCLUDE_SHORT_VIDEO" = "true" ] && TARGET_BRANCHES+=("SHORT_VIDEO.branch_factory")
-            [ "$INCLUDE_CTA_VIDEO" = "true" ]   && TARGET_BRANCHES+=("CTA_VIDEO.branch_factory")
-            [ "$INCLUDE_INTRO_VIDEO" = "true" ] && TARGET_BRANCHES+=("INTRO_VIDEO.branch_factory")
-            [ "$INCLUDE_OUTRO_VIDEO" = "true" ] && TARGET_BRANCHES+=("OUTRO_VIDEO.branch_factory")
+            if [ "$EXPORT_ALL_FACTORIES" = "true" ]; then
+              TARGET_BRANCHES=(
+                "LONG_VIDEO.branch_factory"
+                "STORY_VIDEO.branch_factory"
+                "SHORT_VIDEO.branch_factory"
+                "CTA_VIDEO.branch_factory"
+                "INTRO_VIDEO.branch_factory"
+                "OUTRO_VIDEO.branch_factory"
+              )
+            else
+              [ "$INCLUDE_LONG_VIDEO" = "true" ]  && TARGET_BRANCHES+=("LONG_VIDEO.branch_factory")
+              [ "$INCLUDE_STORY_VIDEO" = "true" ] && TARGET_BRANCHES+=("STORY_VIDEO.branch_factory")
+              [ "$INCLUDE_SHORT_VIDEO" = "true" ] && TARGET_BRANCHES+=("SHORT_VIDEO.branch_factory")
+              [ "$INCLUDE_CTA_VIDEO" = "true" ]   && TARGET_BRANCHES+=("CTA_VIDEO.branch_factory")
+              [ "$INCLUDE_INTRO_VIDEO" = "true" ] && TARGET_BRANCHES+=("INTRO_VIDEO.branch_factory")
+              [ "$INCLUDE_OUTRO_VIDEO" = "true" ] && TARGET_BRANCHES+=("OUTRO_VIDEO.branch_factory")
+            fi
+
+            if [ "$INCLUDE_ASSETS" = "true" ]; then
+              for candidate in "VIDEO_asset.branch_factory" "asset.branch" "ASSETS.branch" "ASSET.branch"; do
+                if git ls-remote --exit-code --heads "$REPO_URL" "$candidate" >/dev/null 2>&1; then
+                  TARGET_BRANCHES+=("$candidate")
+                  break
+                fi
+              done
+            fi
           fi
 
-          if [ "$INCLUDE_ASSETS" = "true" ]; then
-            for candidate in "VIDEO_asset.branch_factory" "asset.branch" "ASSETS.branch" "ASSET.branch"; do
-              if git -c "http.extraheader=AUTHORIZATION: basic $AUTH_B64" \
-                   ls-remote --exit-code --heads "$REPO_URL" "$candidate" >/dev/null 2>&1; then
-                TARGET_BRANCHES+=("$candidate")
-                break
-              fi
-            done
-          fi
-
-          if [ "${#TARGET_BRANCHES[@]}" -eq 0 ]; then
-            echo "::error::Koi branch tick nahi kiya gaya. Kam se kam ek checkbox tick karein."
-            exit 1
-          fi
+          [ "${#TARGET_BRANCHES[@]}" -gt 0 ] || { echo "::error::Koi branch select nahi hui."; exit 1; }
 
           INCLUDED_BRANCHES=()
           SKIPPED_BRANCHES=()
+          MANIFEST_JSON="$RUNNER_TEMP/export_bundle/meta/branches_manifest.json"
+          echo "[]" > "$MANIFEST_JSON"
 
           for BR in "${TARGET_BRANCHES[@]}"; do
-            if ! git -c "http.extraheader=AUTHORIZATION: basic $AUTH_B64" \
-                 ls-remote --exit-code --heads "$REPO_URL" "$BR" >/dev/null 2>&1; then
-              echo "::warning::Branch not found, skipping: $BR"
+            HEAD_SHA=$(git ls-remote --heads "$REPO_URL" "$BR" | awk '{print $1}' | head -n1 || true)
+            if [ -z "$HEAD_SHA" ]; then
+              echo "::warning::Branch not found on remote, skipping: $BR"
               SKIPPED_BRANCHES+=("$BR")
               continue
             fi
 
             DEST="$STAGE_DIR/$BR"
+            rm -rf "$DEST"
             mkdir -p "$DEST"
 
-            git -c "http.extraheader=AUTHORIZATION: basic $AUTH_B64" \
-              clone --depth 1 --branch "$BR" --single-branch --recurse-submodules "$REPO_URL" "$DEST"
-            git -C "$DEST" lfs pull || echo "::warning::Git LFS pull incomplete for $BR"
+            git clone --depth 1 --branch "$BR" --single-branch --recurse-submodules "$REPO_URL" "$DEST"
+            if [ "$STRICT_LFS" = "true" ]; then
+              git -C "$DEST" lfs pull
+            else
+              git -C "$DEST" lfs pull || echo "::warning::Git LFS pull incomplete for $BR"
+            fi
+
+            # Branch-level git metadata snapshot (taaki .git hatane ke baad bhi kuch na khoye)
+            mkdir -p "$DEST/.export_meta"
+            git -C "$DEST" rev-parse HEAD > "$DEST/.export_meta/HEAD.txt"
+            git -C "$DEST" ls-files -s > "$DEST/.export_meta/ls_files_stage.txt" || true
+            git -C "$DEST" submodule status --recursive > "$DEST/.export_meta/submodules.txt" || true
             rm -rf "$DEST/.git"
 
+            FILE_COUNT=$(find "$DEST" -type f -o -type l | wc -l | tr -d ' ')
+            DIR_COUNT=$(find "$DEST" -type d | wc -l | tr -d ' ')
+            jq --arg br "$BR" --arg sha "$HEAD_SHA" --argjson files "$FILE_COUNT" --argjson dirs "$DIR_COUNT" \
+              '. + [{"branch": $br, "sha": $sha, "files": $files, "dirs": $dirs}]' \
+              "$MANIFEST_JSON" > "${MANIFEST_JSON}.tmp" && mv "${MANIFEST_JSON}.tmp" "$MANIFEST_JSON"
+
             INCLUDED_BRANCHES+=("$BR")
-            echo "Staged separately (NO MIX): $BR"
+            echo "Staged completely: $BR ($HEAD_SHA, $FILE_COUNT files/links, $DIR_COUNT dirs)"
           done
 
-          if [ "${#INCLUDED_BRANCHES[@]}" -eq 0 ]; then
-            echo "::error::No target branches were found to export."
-            exit 1
-          fi
+          [ "${#INCLUDED_BRANCHES[@]}" -gt 0 ] || { echo "::error::No branches exported."; exit 1; }
 
           {
             echo "stage_dir=$STAGE_DIR"
@@ -186,7 +236,7 @@ jobs:
             echo "skipped_branches=${SKIPPED_BRANCHES[*]:-none}"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Export 1 TXT File (Separate Folder Structure + Full Source per Branch)
+      - name: Export TXT Parts (EVERY File + Empty Dirs + Optional Base64 Binaries)
         if: ${{ inputs.export_txt }}
         shell: bash
         run: |
@@ -198,28 +248,13 @@ jobs:
           MAX_PART_BYTES=$((PART_SIZE_MB * 1024 * 1024))
           MAX_CHUNK_BYTES=$((MAX_PART_BYTES - 8192))
 
-          python3 - "$SRC" "$OUT_PREFIX" "$MAX_PART_BYTES" "$MAX_CHUNK_BYTES" <<'PYEOF'
+          python3 - "$SRC" "$OUT_PREFIX" "$MAX_PART_BYTES" "$MAX_CHUNK_BYTES" "${INCLUDE_RAW_BINARIES_IN_TXT}" <<'PYEOF'
+          import base64
           import hashlib
+          import json
           import os
           import sys
           from pathlib import Path
-
-          BINARY_EXTENSIONS = {
-              ".ttf", ".otf", ".woff", ".woff2", ".eot",
-              ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".bmp", ".tiff", ".psd",
-              ".mp3", ".wav", ".ogg", ".m4a", ".aac", ".flac",
-              ".mp4", ".mkv", ".mov", ".avi", ".webm",
-              ".zip", ".tar", ".gz", ".7z", ".rar",
-              ".pdf", ".exe", ".dll", ".so", ".bin", ".pyc", ".db", ".sqlite", ".sqlite3",
-          }
-
-          TEXT_EXTENSIONS = {
-              ".py", ".yml", ".yaml", ".json", ".toml", ".ini", ".cfg", ".conf",
-              ".md", ".txt", ".sh", ".bash", ".zsh", ".ps1", ".bat", ".cmd",
-              ".js", ".ts", ".jsx", ".tsx", ".html", ".css", ".scss", ".sql",
-              ".xml", ".csv", ".tsv", ".env", ".gitignore", ".gitattributes",
-              ".gitkeep", ".dockerfile", ".makefile", ".gradle", ".properties", ".lock",
-          }
 
           def sha256_file(path: Path) -> str:
               h = hashlib.sha256()
@@ -228,73 +263,61 @@ jobs:
                       h.update(chunk)
               return h.hexdigest()
 
-          def decode_text_smart(raw: bytes, ext: str):
-              if ext in TEXT_EXTENSIONS:
-                  for enc in ("utf-8-sig", "utf-8", "cp1252", "latin-1"):
-                      try:
-                          return raw.decode(enc), enc
-                      except UnicodeDecodeError:
-                          continue
-                  return raw.decode("utf-8", errors="replace"), "utf-8-replace"
-
-              if ext in BINARY_EXTENSIONS or b"\x00" in raw:
-                  return None, None
-
-              for enc in ("utf-8-sig", "utf-8", "cp1252", "latin-1"):
-                  try:
-                      text = raw.decode(enc)
-                      ctrl = sum(1 for ch in text if ord(ch) < 32 and ch not in "\r\n\t\f")
-                      if ctrl == 0 or ctrl / max(len(text), 1) < 0.01:
-                          return text, enc
-                  except UnicodeDecodeError:
-                      continue
-              return None, None
-
-          def build_tree(branch_dir: Path) -> str:
+          def build_full_tree_and_empties(branch_dir: Path):
               lines = [f"{branch_dir.name}/"]
+              empty_dirs = []
+
               def walk(current: Path, prefix: str = ""):
-                  entries = sorted(
-                      (e for e in current.iterdir() if e.name != ".git"),
-                      key=lambda p: (not p.is_dir(), p.name.lower()),
-                  )
+                  entries = sorted(current.iterdir(), key=lambda p: (not p.is_dir(), p.name.lower()))
+                  if current != branch_dir and len(entries) == 0:
+                      empty_dirs.append(current.relative_to(branch_dir).as_posix() + "/")
                   for idx, entry in enumerate(entries):
                       is_last = idx == len(entries) - 1
                       connector = "└── " if is_last else "├── "
-                      suffix = "/" if entry.is_dir() else ""
+                      suffix = "/" if entry.is_dir() else ("@" if entry.is_symlink() else "")
                       lines.append(f"{prefix}{connector}{entry.name}{suffix}")
-                      if entry.is_dir():
-                          extension = "    " if is_last else "│   "
-                          walk(entry, prefix + extension)
+                      if entry.is_dir() and not entry.is_symlink():
+                          walk(entry, prefix + ("    " if is_last else "│   "))
+
               walk(branch_dir)
-              return "\n".join(lines) + "\n"
+              return "\n".join(lines) + "\n", sorted(empty_dirs)
 
           def main() -> int:
               root = Path(sys.argv[1]).resolve()
               out_prefix = Path(sys.argv[2])
               max_part_bytes = int(sys.argv[3])
               max_chunk_bytes = int(sys.argv[4])
+              include_raw_bin = sys.argv[5].lower() == "true"
+
+              manifest_path = out_prefix.parent.parent / "meta" / "branches_manifest.json"
+              sha_map = {}
+              if manifest_path.exists():
+                  for item in json.loads(manifest_path.read_text(encoding="utf-8")):
+                      sha_map[item["branch"]] = item.get("sha", "")
 
               branch_dirs = sorted(p for p in root.iterdir() if p.is_dir())
-              total_files = 0
-              branch_files = {}
+              branch_items = {}
+              total_items = 0
               for bdir in branch_dirs:
-                  flist = []
+                  items = []
                   for current, dirs, names in os.walk(bdir, followlinks=False):
-                      dirs[:] = sorted(d for d in dirs if d != ".git")
+                      dirs[:] = sorted(d for d in dirs)
                       for name in sorted(names):
-                          flist.append(Path(current) / name)
-                  flist.sort(key=lambda p: p.relative_to(bdir).as_posix())
-                  branch_files[bdir.name] = flist
-                  total_files += len(flist)
+                          items.append(Path(current) / name)
+                  items.sort(key=lambda p: p.relative_to(bdir).as_posix())
+                  branch_items[bdir.name] = items
+                  total_items += len(items)
 
               overview = [
-                  "SEPARATE BRANCHES SOURCE EXPORT (NO MIX)\n",
+                  "SEPARATE BRANCHES ZERO-SKIP EXPORT (NO MIX)\n",
                   f"Total Branches: {len(branch_dirs)}\n",
-                  f"Total Files: {total_files}\n",
+                  f"Total Files/Links: {total_items}\n",
+                  f"Raw Base64 Binaries Included: {include_raw_bin}\n",
                   "\nINCLUDED BRANCHES:\n",
               ]
               for i, bdir in enumerate(branch_dirs, 1):
-                  overview.append(f"  {i}. {bdir.name} ({len(branch_files[bdir.name])} files)\n")
+                  sha = sha_map.get(bdir.name, "")
+                  overview.append(f"  {i}. {bdir.name} ({len(branch_items[bdir.name])} items) [{sha}]\n")
               overview_text = "".join(overview) + ("=" * 88) + "\n"
 
               class Writer:
@@ -323,9 +346,6 @@ jobs:
                       self._open(self.part + 1)
 
                   def write_entry(self, text: str):
-                      raw = text.encode("utf-8")
-                      if self.bytes_used > 0 and self.bytes_used + len(raw) > max_part_bytes and len(raw) < max_part_bytes:
-                          self._rotate()
                       for line in text.splitlines(keepends=True):
                           lb = line.encode("utf-8")
                           if len(lb) >= max_part_bytes:
@@ -347,61 +367,66 @@ jobs:
                           self.fh.write(f"\n{'=' * 88}\nCOMPLETE\n")
                           self.fh.close()
 
-              text_count = 0
-              bin_count = 0
               writer = Writer()
               try:
                   for b_idx, bdir in enumerate(branch_dirs, 1):
-                      files = branch_files[bdir.name]
-                      tree_text = build_tree(bdir)
+                      items = branch_items[bdir.name]
+                      tree_text, empty_dirs = build_full_tree_and_empties(bdir)
+                      sha = sha_map.get(bdir.name, "")
                       section_hdr = (
                           f"\n\n{'#' * 88}\n"
                           f"BRANCH {b_idx}/{len(branch_dirs)}: {bdir.name}\n"
-                          f"FILES IN BRANCH: {len(files)}\n"
+                          f"COMMIT: {sha}\n"
+                          f"ITEMS IN BRANCH: {len(items)}\n"
+                          f"EMPTY DIRS: {', '.join(empty_dirs) if empty_dirs else '(none)'}\n"
                           f"{'#' * 88}\n\n"
-                          f"--- FOLDER STRUCTURE: {bdir.name} ---\n"
+                          f"--- FULL FOLDER STRUCTURE: {bdir.name} ---\n"
                           f"{tree_text}\n"
-                          f"--- SOURCE CODE: {bdir.name} ---\n"
+                          f"--- ALL FILES & CONTENT: {bdir.name} ---\n"
                       )
                       writer.write_entry(section_hdr)
 
-                      for f_idx, p in enumerate(files, 1):
+                      for f_idx, p in enumerate(items, 1):
                           rel = p.relative_to(bdir).as_posix()
                           ext = p.suffix.lower() if p.suffix else "(none)"
-                          fhdr = f"\n{'=' * 88}\n[{bdir.name}] FILE #{f_idx}/{len(files)}: {rel} ({ext})\n{'=' * 88}\n"
+                          fhdr = f"\n{'=' * 88}\n[{bdir.name}] ITEM #{f_idx}/{len(items)}: {rel} ({ext})\n{'=' * 88}\n"
                           try:
                               if p.is_symlink():
-                                  body = f"SYMLINK -> {os.readlink(p)}\n"
-                              elif ext in BINARY_EXTENSIONS:
-                                  bin_count += 1
-                                  sz = p.stat().st_size
-                                  body = f"SIZE: {sz} bytes | SHA256: {sha256_file(p)} | BINARY / ASSET FILE\n"
+                                  body = f"TYPE: SYMLINK -> {os.readlink(p)}\n"
                               else:
                                   data = p.read_bytes()
-                                  sha = hashlib.sha256(data).hexdigest()
-                                  decoded, enc = decode_text_smart(data, ext)
-                                  if decoded is not None:
-                                      text_count += 1
-                                      body = f"SIZE: {len(data)} bytes | SHA256: {sha} | ENC: {enc} | MODE: FULL_SOURCE\n{decoded}"
+                                  digest = hashlib.sha256(data).hexdigest()
+                                  is_text = (b"\x00" not in data)
+                                  if is_text:
+                                      try:
+                                          decoded = data.decode("utf-8")
+                                          enc = "utf-8"
+                                      except UnicodeDecodeError:
+                                          decoded = data.decode("latin-1")
+                                          enc = "latin-1"
+                                      body = f"SIZE: {len(data)} bytes | SHA256: {digest} | ENC: {enc} | MODE: FULL_TEXT\n{decoded}"
                                       if decoded and not decoded.endswith("\n"):
                                           body += "\n"
                                   else:
-                                      bin_count += 1
-                                      body = f"SIZE: {len(data)} bytes | SHA256: {sha} | BINARY / ASSET FILE\n"
+                                      body = f"SIZE: {len(data)} bytes | SHA256: {digest} | MODE: BINARY\n"
+                                      if include_raw_bin:
+                                          b64 = base64.b64encode(data).decode("ascii")
+                                          wrapped = "\n".join(b64[k : k + 120] for k in range(0, len(b64), 120))
+                                          body += f"BASE64_START\n{wrapped}\nBASE64_END\n"
                           except Exception as exc:
                               body = f"READ ERROR: {exc}\n"
                           writer.write_entry(fhdr + body)
               finally:
                   writer.close()
 
-              print(f"TXT_PARTS={writer.part} | BRANCHES={len(branch_dirs)} | TEXT_FILES={text_count} | BINARY_FILES={bin_count}")
+              print(f"TXT_PARTS={writer.part}")
               return 0
 
           if __name__ == "__main__":
               raise SystemExit(main())
           PYEOF
 
-      - name: Export 1 ZIP File (Separate Branch Folders Inside, NO MIX)
+      - name: Export ZIP Parts (EVERY File + Symlinks, NO MIX)
         if: ${{ inputs.export_zip }}
         shell: bash
         run: |
@@ -412,14 +437,13 @@ jobs:
           SRC="${{ steps.stage.outputs.stage_dir }}"
           RAW_ZIP="$RUNNER_TEMP/${REPO_NAME}_SEPARATE_BRANCHES.zip"
 
-          (cd "$SRC" && zip -qr "$RAW_ZIP" .)
+          (cd "$SRC" && zip -qry "$RAW_ZIP" .)
 
           MAX_PART_BYTES=$((PART_SIZE_MB * 1024 * 1024))
           SIZE_BYTES=$(stat -c%s "$RAW_ZIP")
 
           if [ "$SIZE_BYTES" -le "$MAX_PART_BYTES" ]; then
             cp "$RAW_ZIP" "$ZIP_DIR/${REPO_NAME}_SEPARATE_BRANCHES_part1.zip"
-            echo "Created single ZIP: ${REPO_NAME}_SEPARATE_BRANCHES_part1.zip"
           else
             SPLIT_BASE="$RUNNER_TEMP/split_archive.zip"
             rm -f "$RUNNER_TEMP"/split_archive.z*
@@ -432,20 +456,32 @@ jobs:
             for f in "${parts[@]}"; do
               ext="${f##*.}"
               cp "$f" "$ZIP_DIR/${REPO_NAME}_SEPARATE_BRANCHES_part${idx}.${ext}"
-              echo "Created ${REPO_NAME}_SEPARATE_BRANCHES_part${idx}.${ext}"
               idx=$((idx + 1))
             done
           fi
+
+      - name: Generate SHA256 Checksums
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          META_DIR="$RUNNER_TEMP/export_bundle/meta"
+          mkdir -p "$META_DIR"
+          (
+            cd "$RUNNER_TEMP/export_bundle"
+            find . -type f ! -path './meta/SHA256SUMS.txt' | sort | xargs -r sha256sum > "$META_DIR/SHA256SUMS.txt"
+          )
 
       - name: Write Job Summary
         if: ${{ always() }}
         shell: bash
         run: |
           {
-            echo "### Separate Branches Export Summary (NO MIX)"
+            echo "### Separate Branches ZERO-SKIP Export Summary"
             echo "- Included branches: **${{ steps.stage.outputs.included_count || 0 }}** (\`${{ steps.stage.outputs.included_branches || 'none' }}\`)"
             echo "- Skipped branches: \`${{ steps.stage.outputs.skipped_branches || 'none' }}\`"
-            echo "- Part size limit: **${PART_SIZE_MB} MB** (auto)"
+            echo "- Raw binaries in TXT: **${{ inputs.include_raw_binaries_in_txt }}**"
+            echo "- Part size limit: **${PART_SIZE_MB} MB**"
             echo ""
             echo "| File | Size (MB) |"
             echo "| --- | --- |"
@@ -463,7 +499,7 @@ jobs:
           name: development-separate-branches-export-${{ github.run_id }}
           path: ${{ runner.temp }}/export_bundle/
           if-no-files-found: warn
-          retention-days: 14
+          retention-days: ${{ inputs.retention_days }}
 
       - name: Send Files to Telegram
         if: ${{ always() }}
@@ -511,14 +547,18 @@ jobs:
               return (int(m.group(1)) if m else 999999, p.name)
 
           bundle_root = Path(os.environ["RUNNER_TEMP"]) / "export_bundle"
-          for sub, pattern in [("txt", "*_SEPARATE_BRANCHES_part*.txt"), ("zip", "*_SEPARATE_BRANCHES_part*")]:
+          for sub, pattern in [
+              ("txt", "*_SEPARATE_BRANCHES_part*.txt"),
+              ("zip", "*_SEPARATE_BRANCHES_part*"),
+              ("meta", "SHA256SUMS.txt"),
+          ]:
               d = bundle_root / sub
               if d.exists():
                   for p in sorted(d.glob(pattern), key=part_key):
                       send_file(p)
 
           summary = (
-              "Separate Branches Export Summary (NO MIX)\n"
+              "Separate Branches ZERO-SKIP Export Summary\n"
               f"Sent ({len(sent)}): {', '.join(sent) or 'None'}\n"
               f"Skipped ({len(skipped)}): {', '.join(skipped) or 'None'}\n"
               f"Failed ({len(failed)}): {', '.join(failed) or 'None'}"
