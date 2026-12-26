@@ -1,0 +1,4 @@
+mode: "short_hadis"
+languages: ["arabic", "hindi", "english"]
+fps: 30
+enable_captions: true
