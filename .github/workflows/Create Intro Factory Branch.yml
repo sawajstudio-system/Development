@@ -1,0 +1,8 @@
+name: "🌱 Create Intro Factory Branch"
+on:
+  workflow_dispatch:
+jobs:
+  create:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Intro factory branch setup placeholder"
