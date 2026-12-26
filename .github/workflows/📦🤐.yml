@@ -1,4 +1,4 @@
-name: 🤐txt-zip
+name: 🤐branch-txt-zip-export-zero-skip
 
 on:
   workflow_dispatch:
@@ -43,26 +43,6 @@ on:
         description: "OUTRO_VIDEO.branch_factory"
         type: boolean
         default: false
-      custom_branches:
-        description: "Optional branches (comma/newline/space separated; blank = checkboxes)"
-        type: string
-        default: ""
-      include_raw_binaries_in_txt:
-        description: "Binary/asset files ka base64 dump bhi TXT me dalein? (true = kuch bhi miss nahi hoga, parts badh sakte hain)"
-        type: boolean
-        default: true
-      strict_lfs:
-        description: "Git LFS pull fail ho to workflow fail karein?"
-        type: boolean
-        default: true
-      part_size_mb:
-        description: "Max part size in MB (1-49; Telegram safe <= 48)"
-        type: string
-        default: "45"
-      retention_days:
-        description: "Artifact retention days"
-        type: string
-        default: "14"
 
 permissions:
   contents: read
@@ -92,10 +72,11 @@ jobs:
       INCLUDE_CTA_VIDEO: ${{ inputs.include_cta_video }}
       INCLUDE_INTRO_VIDEO: ${{ inputs.include_intro_video }}
       INCLUDE_OUTRO_VIDEO: ${{ inputs.include_outro_video }}
-      CUSTOM_BRANCHES: ${{ inputs.custom_branches }}
-      INCLUDE_RAW_BINARIES_IN_TXT: ${{ inputs.include_raw_binaries_in_txt }}
-      STRICT_LFS: ${{ inputs.strict_lfs }}
-      PART_SIZE_MB: ${{ inputs.part_size_mb }}
+      CUSTOM_BRANCHES: ""
+      INCLUDE_RAW_BINARIES_IN_TXT: "true"
+      STRICT_LFS: "true"
+      PART_SIZE_MB: "45"
+      RETENTION_DAYS: "14"
 
     steps:
       - name: Setup Environment
@@ -236,7 +217,7 @@ jobs:
             echo "skipped_branches=${SKIPPED_BRANCHES[*]:-none}"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Export TXT Parts (EVERY File + Empty Dirs + Optional Base64 Binaries)
+      - name: Export TXT Parts (EVERY File + Empty Dirs + Base64 Binaries)
         if: ${{ inputs.export_txt }}
         shell: bash
         run: |
@@ -480,8 +461,10 @@ jobs:
             echo "### Separate Branches ZERO-SKIP Export Summary"
             echo "- Included branches: **${{ steps.stage.outputs.included_count || 0 }}** (\`${{ steps.stage.outputs.included_branches || 'none' }}\`)"
             echo "- Skipped branches: \`${{ steps.stage.outputs.skipped_branches || 'none' }}\`"
-            echo "- Raw binaries in TXT: **${{ inputs.include_raw_binaries_in_txt }}**"
+            echo "- Raw binaries in TXT: **${{ env.INCLUDE_RAW_BINARIES_IN_TXT }}**"
+            echo "- Strict LFS: **${{ env.STRICT_LFS }}**"
             echo "- Part size limit: **${PART_SIZE_MB} MB**"
+            echo "- Artifact retention: **${RETENTION_DAYS} days**"
             echo ""
             echo "| File | Size (MB) |"
             echo "| --- | --- |"
@@ -499,7 +482,7 @@ jobs:
           name: development-separate-branches-export-${{ github.run_id }}
           path: ${{ runner.temp }}/export_bundle/
           if-no-files-found: warn
-          retention-days: ${{ inputs.retention_days }}
+          retention-days: 14
 
       - name: Send Files to Telegram
         if: ${{ always() }}
