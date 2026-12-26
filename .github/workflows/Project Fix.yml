@@ -1,0 +1,9 @@
+name: "🔧 Project Fix"
+on:
+  workflow_dispatch:
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: echo "Add project fix checks here"
