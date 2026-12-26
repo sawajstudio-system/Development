@@ -1,0 +1,8 @@
+name: "🗑️ Gdrive_video-Delete"
+on:
+  workflow_dispatch:
+jobs:
+  delete:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Add GDrive video delete logic here"
