@@ -1,4 +1,4 @@
-name: branch-txt-zip-export
+name: 🤐branch-txt-zip-export
 
 on:
   workflow_dispatch:
@@ -43,10 +43,6 @@ on:
         description: "OUTRO_VIDEO.branch_factory"
         type: boolean
         default: false
-      part_size_mb:
-        description: "Max size per part (MB) — Telegram ke liye 45 best hai"
-        type: string
-        default: "45"
 
 permissions:
   contents: read
@@ -77,7 +73,7 @@ jobs:
       INCLUDE_CTA_VIDEO: ${{ inputs.include_cta_video }}
       INCLUDE_INTRO_VIDEO: ${{ inputs.include_intro_video }}
       INCLUDE_OUTRO_VIDEO: ${{ inputs.include_outro_video }}
-      PART_SIZE_MB: ${{ inputs.part_size_mb }}
+      PART_SIZE_MB: "45"
 
     steps:
       - name: Setup Environment
@@ -89,12 +85,6 @@ jobs:
           if [ "$EXPORT_TXT" != "true" ] && [ "$EXPORT_ZIP" != "true" ]; then
             echo "::error::Kam se kam ek option tick karein: export_txt ya export_zip."
             exit 1
-          fi
-
-          if ! [[ "$PART_SIZE_MB" =~ ^[0-9]+$ ]] || [ "$PART_SIZE_MB" -lt 1 ] || [ "$PART_SIZE_MB" -gt 49 ]; then
-            echo "::warning::Invalid PART_SIZE_MB='$PART_SIZE_MB'; defaulting to 45 MB."
-            PART_SIZE_MB="45"
-            echo "PART_SIZE_MB=45" >> "$GITHUB_ENV"
           fi
 
           missing_pkgs=()
@@ -455,7 +445,7 @@ jobs:
             echo "### Separate Branches Export Summary (NO MIX)"
             echo "- Included branches: **${{ steps.stage.outputs.included_count || 0 }}** (\`${{ steps.stage.outputs.included_branches || 'none' }}\`)"
             echo "- Skipped branches: \`${{ steps.stage.outputs.skipped_branches || 'none' }}\`"
-            echo "- Part size limit: **${PART_SIZE_MB} MB**"
+            echo "- Part size limit: **${PART_SIZE_MB} MB** (auto)"
             echo ""
             echo "| File | Size (MB) |"
             echo "| --- | --- |"
