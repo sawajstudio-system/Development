@@ -1,65 +1,75 @@
-name:  biranch-txt-zip-export
+name: branch-txt-zip-export
 
 on:
   workflow_dispatch:
     inputs:
       export_txt:
-        description: "TXT file banayein? (Full source code + auto part1, part2, part3...)"
+        description: "TXT file banayein? (Full source code + auto part1, part2...)"
         type: boolean
         default: true
       export_zip:
-        description: "ZIP file banayein? (Badi ho to part1, part2, part3...)"
+        description: "ZIP file banayein? (Badi ho to part1, part2...)"
+        type: boolean
+        default: true
+      include_assets:
+        description: "Asset branch (VIDEO_asset.branch_factory) merge karein?"
         type: boolean
         default: true
       export_all_factories:
-        description: "Saari 6 factory branches (+ asset branch) export karein?"
+        description: "Saari 6 factory branches export karein?"
         type: boolean
         default: true
       include_long_video:
-        description: "LONG_VIDEO.branch_factory + asset branch"
+        description: "LONG_VIDEO.branch_factory"
         type: boolean
         default: false
       include_story_video:
-        description: "STORY_VIDEO.branch_factory + asset branch"
+        description: "STORY_VIDEO.branch_factory"
         type: boolean
         default: false
       include_short_video:
-        description: "SHORT_VIDEO.branch_factory + asset branch"
+        description: "SHORT_VIDEO.branch_factory"
         type: boolean
         default: false
       include_cta_video:
-        description: "CTA_VIDEO.branch_factory + asset branch"
+        description: "CTA_VIDEO.branch_factory"
         type: boolean
         default: false
       include_intro_video:
-        description: "INTRO_VIDEO.branch_factory + asset branch"
+        description: "INTRO_VIDEO.branch_factory"
         type: boolean
         default: false
       include_outro_video:
-        description: "OUTRO_VIDEO.branch_factory + asset branch"
+        description: "OUTRO_VIDEO.branch_factory"
         type: boolean
         default: false
+      part_size_mb:
+        description: "Max size per part (MB) — Telegram ke liye 45 best hai"
+        type: string
+        default: "45"
 
 permissions:
   contents: read
 
 concurrency:
-  group: development-txt-zip-export
+  group: development-txt-zip-export-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   export_txt_zip:
-    name: "Export Selected Branches into ONE File (Auto Part1, Part2, Part3...)"
+    name: "Export Selected Branches (Auto Part1, Part2...)"
     runs-on: ubuntu-latest
     timeout-minutes: 180
     env:
       OWNER: ${{ github.repository_owner }}
-      GH_TOKEN: ${{ secrets.TOKEN_GITHUB }}
-      TOKEN_GITHUB: ${{ secrets.TOKEN_GITHUB }}
+      REPO_NAME: "Development"
+      GH_TOKEN: ${{ secrets.TOKEN_GITHUB || github.token }}
+      TOKEN_GITHUB: ${{ secrets.TOKEN_GITHUB || github.token }}
       TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_API_REPORT_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_API_REPORT_CHAT_ID }}
       EXPORT_TXT: ${{ inputs.export_txt }}
       EXPORT_ZIP: ${{ inputs.export_zip }}
+      INCLUDE_ASSETS: ${{ inputs.include_assets }}
       EXPORT_ALL_FACTORIES: ${{ inputs.export_all_factories }}
       INCLUDE_LONG_VIDEO: ${{ inputs.include_long_video }}
       INCLUDE_STORY_VIDEO: ${{ inputs.include_story_video }}
@@ -67,8 +77,7 @@ jobs:
       INCLUDE_CTA_VIDEO: ${{ inputs.include_cta_video }}
       INCLUDE_INTRO_VIDEO: ${{ inputs.include_intro_video }}
       INCLUDE_OUTRO_VIDEO: ${{ inputs.include_outro_video }}
-      PART_SIZE_MB: "45"
-      REPO_NAME: "Development"
+      PART_SIZE_MB: ${{ inputs.part_size_mb }}
 
     steps:
       - name: Setup Environment
@@ -76,10 +85,15 @@ jobs:
         run: |
           set -Eeuo pipefail
 
-          test -n "${TOKEN_GITHUB:-}" || { echo "::error::TOKEN_GITHUB secret is missing."; exit 1; }
+          test -n "${TOKEN_GITHUB:-}" || { echo "::error::TOKEN_GITHUB / github.token missing."; exit 1; }
           if [ "$EXPORT_TXT" != "true" ] && [ "$EXPORT_ZIP" != "true" ]; then
             echo "::error::Kam se kam ek option tick karein: export_txt ya export_zip."
             exit 1
+          fi
+
+          if ! [[ "$PART_SIZE_MB" =~ ^[0-9]+$ ]] || [ "$PART_SIZE_MB" -lt 1 ] || [ "$PART_SIZE_MB" -gt 49 ]; then
+            echo "::warning::Invalid PART_SIZE_MB='$PART_SIZE_MB'; defaulting to 45 MB."
+            echo "PART_SIZE_MB=45" >> "$GITHUB_ENV"
           fi
 
           missing_pkgs=()
@@ -97,13 +111,13 @@ jobs:
           git lfs install --skip-repo >/dev/null 2>&1 || true
           mkdir -p "$RUNNER_TEMP/export_bundle/txt" "$RUNNER_TEMP/export_bundle/zip"
 
-      - name: Stage Selected Branches + asset branch into ONE Bundle
+      - name: Stage Selected Branches (+ Optional Asset Branch)
         id: stage
         shell: bash
         run: |
           set -Eeuo pipefail
 
-          SINGLE_BUNDLE_DIR="$RUNNER_TEMP/Development_COMBINED"
+          SINGLE_BUNDLE_DIR="$RUNNER_TEMP/${REPO_NAME}_COMBINED"
           rm -rf "$SINGLE_BUNDLE_DIR"
           mkdir -p "$SINGLE_BUNDLE_DIR"
 
@@ -115,30 +129,35 @@ jobs:
           rm -rf "$ASSETS_DIR"
 
           HAS_ASSETS="false"
-          ACTIVE_ASSETS_BRANCH=""
-          for candidate in "VIDEO_asset.branch_factory" "asset.branch" "ASSETS.branch" "ASSET.branch"; do
-            if git -c "http.extraheader=AUTHORIZATION: basic $AUTH_B64" \
-                 ls-remote --exit-code --heads "$REPO_URL" "$candidate" >/dev/null 2>&1; then
-              git -c "http.extraheader=AUTHORIZATION: basic $AUTH_B64" \
-                clone --depth 1 --branch "$candidate" --single-branch "$REPO_URL" "$ASSETS_DIR"
-              git -C "$ASSETS_DIR" lfs pull || echo "::warning::Git LFS download incomplete for $candidate"
-              HAS_ASSETS="true"
-              ACTIVE_ASSETS_BRANCH="$candidate"
-              echo "Loaded assets from branch: $candidate"
-              break
-            fi
-          done
+          ACTIVE_ASSETS_BRANCH="none"
 
-          if [ "$HAS_ASSETS" != "true" ]; then
-            echo "::warning::Asset branch not found; trying fallback Factory_asset on main."
-            if git -c "http.extraheader=AUTHORIZATION: basic $AUTH_B64" \
-                 clone --depth 1 --branch "main" --single-branch "$REPO_URL" "$RUNNER_TEMP/main_fallback" && \
-               [ -d "$RUNNER_TEMP/main_fallback/Factory_asset" ]; then
-              mkdir -p "$ASSETS_DIR"
-              cp -a "$RUNNER_TEMP/main_fallback/Factory_asset/." "$ASSETS_DIR/"
-              HAS_ASSETS="true"
-              ACTIVE_ASSETS_BRANCH="main/Factory_asset"
+          if [ "$INCLUDE_ASSETS" = "true" ]; then
+            for candidate in "VIDEO_asset.branch_factory" "asset.branch" "ASSETS.branch" "ASSET.branch"; do
+              if git -c "http.extraheader=AUTHORIZATION: basic $AUTH_B64" \
+                   ls-remote --exit-code --heads "$REPO_URL" "$candidate" >/dev/null 2>&1; then
+                git -c "http.extraheader=AUTHORIZATION: basic $AUTH_B64" \
+                  clone --depth 1 --branch "$candidate" --single-branch "$REPO_URL" "$ASSETS_DIR"
+                git -C "$ASSETS_DIR" lfs pull || echo "::warning::Git LFS pull incomplete for $candidate"
+                HAS_ASSETS="true"
+                ACTIVE_ASSETS_BRANCH="$candidate"
+                echo "Loaded assets from branch: $candidate"
+                break
+              fi
+            done
+
+            if [ "$HAS_ASSETS" != "true" ]; then
+              echo "::warning::Asset branch not found; trying fallback Factory_asset on main."
+              if git -c "http.extraheader=AUTHORIZATION: basic $AUTH_B64" \
+                   clone --depth 1 --branch "main" --single-branch "$REPO_URL" "$RUNNER_TEMP/main_fallback" 2>/dev/null && \
+                 [ -d "$RUNNER_TEMP/main_fallback/Factory_asset" ]; then
+                mkdir -p "$ASSETS_DIR"
+                cp -a "$RUNNER_TEMP/main_fallback/Factory_asset/." "$ASSETS_DIR/"
+                HAS_ASSETS="true"
+                ACTIVE_ASSETS_BRANCH="main/Factory_asset"
+              fi
             fi
+          else
+            echo "Asset merge disabled by user input."
           fi
 
           TARGET_BRANCHES=()
@@ -175,13 +194,17 @@ jobs:
               continue
             fi
 
-            LABEL="${BR}+${ACTIVE_ASSETS_BRANCH:-none}"
+            LABEL="${BR}"
+            if [ "$HAS_ASSETS" = "true" ]; then
+              LABEL="${BR}+${ACTIVE_ASSETS_BRANCH}"
+            fi
+
             DEST="$SINGLE_BUNDLE_DIR/$LABEL"
             mkdir -p "$DEST"
 
             git -c "http.extraheader=AUTHORIZATION: basic $AUTH_B64" \
               clone --depth 1 --branch "$BR" --single-branch --recurse-submodules "$REPO_URL" "$DEST"
-            git -C "$DEST" lfs pull || echo "::warning::Git LFS download incomplete for $BR"
+            git -C "$DEST" lfs pull || echo "::warning::Git LFS pull incomplete for $BR"
             rm -rf "$DEST/.git"
 
             if [ "$HAS_ASSETS" = "true" ]; then
@@ -189,7 +212,7 @@ jobs:
             fi
 
             INCLUDED_COUNT=$((INCLUDED_COUNT + 1))
-            echo "Added to single bundle: $LABEL"
+            echo "Staged bundle: $LABEL"
           done
 
           if [ "$INCLUDED_COUNT" -eq 0 ]; then
@@ -201,10 +224,10 @@ jobs:
             echo "bundle_dir=$SINGLE_BUNDLE_DIR"
             echo "included_count=$INCLUDED_COUNT"
             echo "skipped_branches=${SKIPPED_BRANCHES[*]:-none}"
-            echo "assets_source=${ACTIVE_ASSETS_BRANCH:-none}"
+            echo "assets_source=$ACTIVE_ASSETS_BRANCH"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Export ONE Combined TXT File (Full Source Code, Auto Part1, Part2...)
+      - name: Export Combined TXT (Full Source, Auto-Split)
         if: ${{ inputs.export_txt }}
         shell: bash
         run: |
@@ -214,7 +237,7 @@ jobs:
           SRC="${{ steps.stage.outputs.bundle_dir }}"
           OUT_PREFIX="$TXT_DIR/${REPO_NAME}_COMBINED"
           MAX_PART_BYTES=$((PART_SIZE_MB * 1024 * 1024))
-          MAX_CHUNK_BYTES=$((MAX_PART_BYTES - 4096))
+          MAX_CHUNK_BYTES=$((MAX_PART_BYTES - 8192))
 
           python3 - "$SRC" "$OUT_PREFIX" "$MAX_PART_BYTES" "$MAX_CHUNK_BYTES" <<'PYEOF'
           import hashlib
@@ -236,9 +259,15 @@ jobs:
               ".md", ".txt", ".sh", ".bash", ".zsh", ".ps1", ".bat", ".cmd",
               ".js", ".ts", ".jsx", ".tsx", ".html", ".css", ".scss", ".sql",
               ".xml", ".csv", ".tsv", ".env", ".gitignore", ".gitattributes",
-              ".dockerfile", ".makefile", ".gradle", ".properties", ".lock",
+              ".gitkeep", ".dockerfile", ".makefile", ".gradle", ".properties", ".lock",
           }
 
+          def sha256_file(path: Path) -> str:
+              h = hashlib.sha256()
+              with path.open("rb") as f:
+                  for chunk in iter(lambda: f.read(1024 * 1024), b""):
+                      h.update(chunk)
+              return h.hexdigest()
 
           def decode_text_smart(raw: bytes, ext: str):
               if ext in TEXT_EXTENSIONS:
@@ -262,12 +291,7 @@ jobs:
                       continue
               return None, None
 
-
           def main() -> int:
-              if len(sys.argv) < 5:
-                  print("Usage: export_txt.py <root_dir> <out_prefix> <max_part_bytes> <max_chunk_bytes>")
-                  return 1
-
               root = Path(sys.argv[1]).resolve()
               out_prefix = Path(sys.argv[2])
               max_part_bytes = int(sys.argv[3])
@@ -282,8 +306,6 @@ jobs:
 
               sections = sorted(p.name for p in root.iterdir() if p.is_dir())
               toc = ["INCLUDED BUNDLES:\n"] + [f"  - {s}\n" for s in sections] + ["\nFILE INDEX:\n"]
-              text_files_count = 0
-              binary_files_count = 0
 
               for i, p in enumerate(files, 1):
                   rel = p.relative_to(root).as_posix()
@@ -305,7 +327,7 @@ jobs:
                       path.parent.mkdir(parents=True, exist_ok=True)
                       fh = path.open("w", encoding="utf-8", newline="")
                       hdr = (
-                          f"COMBINED SOURCE EXPORT ({len(sections)} branches)\n"
+                          f"COMBINED SOURCE EXPORT ({len(sections)} bundles)\n"
                           f"Part: {n}\n"
                           f"Total files: {len(files)}\n"
                           + ("=" * 88)
@@ -320,21 +342,13 @@ jobs:
 
                   def _rotate(self):
                       if self.fh and not self.fh.closed:
-                          self.fh.write(
-                              "\n"
-                              + ("=" * 88)
-                              + f"\nPART {self.part} FULL - CONTINUING IN PART {self.part + 1}\n"
-                          )
+                          self.fh.write(f"\n{'=' * 88}\nPART {self.part} FULL - CONTINUING IN PART {self.part + 1}\n")
                           self.fh.close()
                       self._open(self.part + 1)
 
                   def write_entry(self, text: str):
                       raw = text.encode("utf-8")
-                      if (
-                          self.bytes_used > 0
-                          and self.bytes_used + len(raw) > max_part_bytes
-                          and len(raw) < max_part_bytes
-                      ):
+                      if self.bytes_used > 0 and self.bytes_used + len(raw) > max_part_bytes and len(raw) < max_part_bytes:
                           self._rotate()
                       for line in text.splitlines(keepends=True):
                           lb = line.encode("utf-8")
@@ -354,9 +368,11 @@ jobs:
 
                   def close(self):
                       if self.fh and not self.fh.closed:
-                          self.fh.write("\n" + ("=" * 88) + "\nCOMPLETE\n")
+                          self.fh.write(f"\n{'=' * 88}\nCOMPLETE\n")
                           self.fh.close()
 
+              text_count = 0
+              bin_count = 0
               writer = Writer()
               try:
                   for idx, p in enumerate(files, 1):
@@ -364,42 +380,48 @@ jobs:
                       ext = p.suffix.lower() if p.suffix else "(none)"
                       hdr = f"\n{'=' * 88}\nFILE #{idx}/{len(files)}: {rel} ({ext})\n{'=' * 88}\n"
                       try:
-                          data = p.read_bytes()
-                          sha = hashlib.sha256(data).hexdigest()
-                          decoded, enc = decode_text_smart(data, ext)
-                          if decoded is not None:
-                              text_files_count += 1
-                              body = f"SIZE: {len(data)} bytes | SHA256: {sha} | ENC: {enc} | MODE: FULL_SOURCE\n{decoded}"
-                              if decoded and not decoded.endswith("\n"):
-                                  body += "\n"
+                          if p.is_symlink():
+                              body = f"SYMLINK -> {os.readlink(p)}\n"
+                          elif ext in BINARY_EXTENSIONS:
+                              bin_count += 1
+                              sz = p.stat().st_size
+                              body = f"SIZE: {sz} bytes | SHA256: {sha256_file(p)} | BINARY / ASSET FILE\n"
                           else:
-                              binary_files_count += 1
-                              body = f"SIZE: {len(data)} bytes | SHA256: {sha} | BINARY / ASSET FILE\n"
+                              data = p.read_bytes()
+                              sha = hashlib.sha256(data).hexdigest()
+                              decoded, enc = decode_text_smart(data, ext)
+                              if decoded is not None:
+                                  text_count += 1
+                                  body = f"SIZE: {len(data)} bytes | SHA256: {sha} | ENC: {enc} | MODE: FULL_SOURCE\n{decoded}"
+                                  if decoded and not decoded.endswith("\n"):
+                                      body += "\n"
+                              else:
+                                  bin_count += 1
+                                  body = f"SIZE: {len(data)} bytes | SHA256: {sha} | BINARY / ASSET FILE\n"
                       except Exception as exc:
                           body = f"READ ERROR: {exc}\n"
                       writer.write_entry(hdr + body)
               finally:
                   writer.close()
 
-              print(
-                  f"TXT_PARTS_CREATED={writer.part} | TEXT_FILES={text_files_count} | BINARY_FILES={binary_files_count}"
-              )
+              print(f"TXT_PARTS={writer.part} | TEXT_FILES={text_count} | BINARY_FILES={bin_count}")
               return 0
-
 
           if __name__ == "__main__":
               raise SystemExit(main())
           PYEOF
 
-      - name: Export ONE Combined ZIP File (Auto Part1, Part2, Part3...)
+      - name: Export Combined ZIP (Auto-Split)
         if: ${{ inputs.export_zip }}
         shell: bash
         run: |
           set -Eeuo pipefail
+          shopt -s nullglob
 
           ZIP_DIR="$RUNNER_TEMP/export_bundle/zip"
           SRC="${{ steps.stage.outputs.bundle_dir }}"
           RAW_ZIP="$RUNNER_TEMP/${REPO_NAME}_COMBINED_FULL.zip"
+
           (cd "$SRC" && zip -qr "$RAW_ZIP" .)
 
           MAX_PART_BYTES=$((PART_SIZE_MB * 1024 * 1024))
@@ -407,13 +429,17 @@ jobs:
 
           if [ "$SIZE_BYTES" -le "$MAX_PART_BYTES" ]; then
             cp "$RAW_ZIP" "$ZIP_DIR/${REPO_NAME}_COMBINED_FULL_part1.zip"
-            echo "Created single part: ${REPO_NAME}_COMBINED_FULL_part1.zip"
+            echo "Created single ZIP: ${REPO_NAME}_COMBINED_FULL_part1.zip"
           else
             SPLIT_BASE="$RUNNER_TEMP/split_archive.zip"
+            rm -f "$RUNNER_TEMP"/split_archive.z*
             zip -s "${PART_SIZE_MB}m" "$RAW_ZIP" --out "$SPLIT_BASE" >/dev/null
+
+            parts=( "$RUNNER_TEMP"/split_archive.z[0-9][0-9] )
+            [ -f "$SPLIT_BASE" ] && parts+=( "$SPLIT_BASE" )
+
             idx=1
-            for f in "$RUNNER_TEMP"/split_archive.z* "$RUNNER_TEMP"/split_archive.zip; do
-              [ -f "$f" ] || continue
+            for f in "${parts[@]}"; do
               ext="${f##*.}"
               cp "$f" "$ZIP_DIR/${REPO_NAME}_COMBINED_FULL_part${idx}.${ext}"
               echo "Created ${REPO_NAME}_COMBINED_FULL_part${idx}.${ext}"
@@ -435,8 +461,9 @@ jobs:
             echo "| File | Size (MB) |"
             echo "| --- | --- |"
             find "$RUNNER_TEMP/export_bundle" -type f | sort | while read -r p; do
+              rel="${p#$RUNNER_TEMP/export_bundle/}"
               mb=$(awk "BEGIN { printf \"%.2f\", $(stat -c%s "$p") / 1048576 }")
-              echo "| \`$p\` | $mb |"
+              echo "| \`$rel\` | $mb |"
             done
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -460,7 +487,7 @@ jobs:
           fi
 
           python3 - <<'PY'
-          import os, re, subprocess
+          import os, re, subprocess, time
           from pathlib import Path
 
           token = os.environ["TELEGRAM_TOKEN"]
@@ -480,7 +507,7 @@ jobs:
                   skipped.append(f"{path.name} ({sz:.1f}MB>49MB)")
                   return
               cmd = [
-                  "curl", "-fsS", "--retry", "2", "--retry-delay", "3", "--max-time", "180",
+                  "curl", "-fsS", "--retry", "3", "--retry-delay", "4", "--max-time", "180",
                   "-X", "POST", doc_url,
                   "-F", f"chat_id={chat_id}",
                   "-F", f"document=@{path}",
@@ -488,21 +515,18 @@ jobs:
               ]
               r = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
               (sent if r.returncode == 0 else failed).append(path.name)
+              time.sleep(1.5)
 
           def part_key(p: Path):
               m = re.search(r"_part(\d+)", p.name)
               return (int(m.group(1)) if m else 999999, p.name)
 
           bundle_root = Path(os.environ["RUNNER_TEMP"]) / "export_bundle"
-          txt_dir = bundle_root / "txt"
-          if txt_dir.exists():
-              for p in sorted(txt_dir.glob("*_COMBINED_part*.txt"), key=part_key):
-                  send_file(p)
-
-          zip_dir = bundle_root / "zip"
-          if zip_dir.exists():
-              for z in sorted(zip_dir.glob("*_COMBINED_FULL_part*"), key=part_key):
-                  send_file(z)
+          for sub, pattern in [("txt", "*_COMBINED_part*.txt"), ("zip", "*_COMBINED_FULL_part*")]:
+              d = bundle_root / sub
+              if d.exists():
+                  for p in sorted(d.glob(pattern), key=part_key):
+                      send_file(p)
 
           summary = (
               "Combined Export Summary\n"
