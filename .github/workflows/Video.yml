@@ -1,4 +1,4 @@
-name: "2. Long / Short / Story Hadis Factory"
+name: " Long Short Story Hadis Factory"
 
 on:
   workflow_dispatch:
@@ -20,7 +20,7 @@ on:
         default: false
 
 concurrency:
-  group: sawaj-hadis-factory
+  group: sawaj-hadis-factoryp
   cancel-in-progress: false
 
 permissions:
