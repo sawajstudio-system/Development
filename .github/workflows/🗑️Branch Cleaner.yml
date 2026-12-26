@@ -1,0 +1,362 @@
+name: Branch Cleaner (Checkbox UI)
+
+on:
+  workflow_dispatch:
+    inputs:
+      main:
+        description: main
+        type: boolean
+        default: false
+      INTRO_VIDEO_branch_factory:
+        description: INTRO_VIDEO.branch_factory
+        type: boolean
+        default: false
+      CTA_VIDEO_branch_factory:
+        description: CTA_VIDEO.branch_factory
+        type: boolean
+        default: false
+      OUTRO_VIDEO_branch_factory:
+        description: OUTRO_VIDEO.branch_factory
+        type: boolean
+        default: false
+      SHORT_VIDEO_branch_factory:
+        description: SHORT_VIDEO.branch_factory
+        type: boolean
+        default: false
+      LONG_VIDEO_branch_factory:
+        description: LONG_VIDEO.branch_factory
+        type: boolean
+        default: false
+      STORY_VIDEO_branch_factory:
+        description: STORY_VIDEO.branch_factory
+        type: boolean
+        default: false
+      VIDEO_asset_branch_factory:
+        description: VIDEO_asset.branch_factory
+        type: boolean
+        default: false
+
+      reset_history_and_junk:
+        description: 1. Purani Git History aur junk delete karna hai? (Source code safe)
+        type: boolean
+        default: false
+      delete_workflow_runs:
+        description: 2. Repo ke purane workflow runs delete karne hain?
+        type: boolean
+        default: false
+      delete_comments:
+        description: 3. Saare comments (Issues, PRs, Commits) delete karne hain?
+        type: boolean
+        default: false
+      dry_run:
+        description: 4. Dry run? (Sirf check/report, kuch delete/push nahi hoga)
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+  actions: write
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: sawaj-cleaner-checkbox
+  cancel-in-progress: false
+
+jobs:
+  clean-branches:
+    name: Clean Ticked Branches
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      GH_TOKEN: ${{ secrets.TOKEN_GITHUB }}
+      OWNER: ${{ github.repository_owner }}
+      TARGET_REPO: Development
+      DO_RESET: ${{ inputs.reset_history_and_junk }}
+      DO_RUNS: ${{ inputs.delete_workflow_runs }}
+      DO_COMMENTS: ${{ inputs.delete_comments }}
+      DRY_RUN: ${{ inputs.dry_run }}
+      CURRENT_RUN_ID: ${{ github.run_id }}
+      CURRENT_REPO_FULL: ${{ github.repository }}
+      TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_API_REPORT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_API_REPORT_CHAT_ID }}
+      SEL_MAIN: ${{ inputs.main }}
+      SEL_INTRO: ${{ inputs.INTRO_VIDEO_branch_factory }}
+      SEL_CTA: ${{ inputs.CTA_VIDEO_branch_factory }}
+      SEL_OUTRO: ${{ inputs.OUTRO_VIDEO_branch_factory }}
+      SEL_SHORT: ${{ inputs.SHORT_VIDEO_branch_factory }}
+      SEL_LONG: ${{ inputs.LONG_VIDEO_branch_factory }}
+      SEL_STORY: ${{ inputs.STORY_VIDEO_branch_factory }}
+      SEL_ASSET: ${{ inputs.VIDEO_asset_branch_factory }}
+
+    steps:
+      - name: Validate and Init Report
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test -n "${GH_TOKEN:-}" || { echo "::error::TOKEN_GITHUB secret missing hai."; exit 1; }
+
+          if [ "$DO_RESET" != "true" ] && [ "$DO_RUNS" != "true" ] && [ "$DO_COMMENTS" != "true" ]; then
+            echo "::error::Kam se kam ek action checkbox tick karein."
+            exit 1
+          fi
+
+          REPORT_DIR="$RUNNER_TEMP/sawaj_reset_reports"
+          mkdir -p "$REPORT_DIR"
+          : > "$REPORT_DIR/selected_branches.txt"
+
+          add_branch() {
+            if [ "$1" = "true" ]; then
+              echo "$2" >> "$REPORT_DIR/selected_branches.txt"
+            fi
+          }
+
+          add_branch "$SEL_MAIN"  "main"
+          add_branch "$SEL_INTRO" "INTRO_VIDEO.branch_factory"
+          add_branch "$SEL_CTA"   "CTA_VIDEO.branch_factory"
+          add_branch "$SEL_OUTRO" "OUTRO_VIDEO.branch_factory"
+          add_branch "$SEL_SHORT" "SHORT_VIDEO.branch_factory"
+          add_branch "$SEL_LONG"  "LONG_VIDEO.branch_factory"
+          add_branch "$SEL_STORY" "STORY_VIDEO.branch_factory"
+          add_branch "$SEL_ASSET" "VIDEO_asset.branch_factory"
+
+          COUNT=$(wc -l < "$REPORT_DIR/selected_branches.txt" | tr -d ' ')
+          if [ "$DO_RESET" = "true" ] && [ "$COUNT" -eq 0 ]; then
+            echo "::error::History reset ke liye kam se kam ek branch checkbox tick karein."
+            exit 1
+          fi
+
+          SEL_LIST=$(tr '\n' ' ' < "$REPORT_DIR/selected_branches.txt")
+          REPORT_FILE="$REPORT_DIR/report.txt"
+          TG_SUMMARY_FILE="$REPORT_DIR/tg.txt"
+
+          echo "GitHub CLI Auth: $(gh api user --jq .login)"
+          {
+            echo "SAWAJ STUDIO - BRANCH CLEANER REPORT"
+            echo "Repo: ${OWNER}/${TARGET_REPO}"
+            echo "Branches: ${SEL_LIST:-NONE}"
+            echo "Dry Run: ${DRY_RUN}"
+            echo "Started UTC: $(date -u)"
+            echo "======================================================"
+          } > "$REPORT_FILE"
+
+          {
+            echo "Sawaj Cleaner (${OWNER}/${TARGET_REPO})"
+            echo "Dry Run: ${DRY_RUN}"
+            echo "Branches: ${SEL_LIST:-NONE}"
+          } > "$TG_SUMMARY_FILE"
+
+      - name: Run Cleanup on Ticked Branches
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          REPORT_DIR="$RUNNER_TEMP/sawaj_reset_reports"
+          REPORT_FILE="$REPORT_DIR/report.txt"
+          TG_SUMMARY_FILE="$REPORT_DIR/tg.txt"
+          target="${OWNER}/${TARGET_REPO}"
+          CLEANER_SCRIPT="$RUNNER_TEMP/clean_junk.py"
+          summary="$GITHUB_STEP_SUMMARY"
+
+          cat <<'PYEOF' > "$CLEANER_SCRIPT"
+          import os
+          import shutil
+          import sys
+          from pathlib import Path
+
+          def main() -> int:
+              if len(sys.argv) < 2:
+                  print("0")
+                  return 0
+
+              root = Path(sys.argv[1]).resolve()
+              junk_dirs = {
+                  "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache",
+                  ".cache", ".tox", ".nox", ".eggs"
+              }
+              junk_suffixes = (".pyc", ".pyo", ".pyd", ".egg-info", ".log", ".tmp", ".bak", ".swp")
+              removed = 0
+
+              for current, dirs, files in os.walk(root, topdown=True):
+                  cur_path = Path(current)
+                  if ".git" in cur_path.parts:
+                      dirs[:] = []
+                      continue
+
+                  kept = []
+                  for d in dirs:
+                      if d in junk_dirs or d.endswith(".egg-info"):
+                          shutil.rmtree(cur_path / d, ignore_errors=True)
+                          removed += 1
+                      else:
+                          kept.append(d)
+                  dirs[:] = kept
+
+                  for f in files:
+                      if f.endswith(junk_suffixes):
+                          try:
+                              (cur_path / f).unlink()
+                              removed += 1
+                          except OSError:
+                              pass
+
+              print(removed)
+              return 0
+
+          if __name__ == "__main__":
+              raise SystemExit(main())
+          PYEOF
+
+          echo "### Branch Cleaner Summary" >> "$summary"
+          echo "| Target | Status | Details |" >> "$summary"
+          echo "| --- | --- | --- |" >> "$summary"
+
+          if [ "$DO_RUNS" = "true" ]; then
+            mapfile -t run_ids < <(gh api --paginate "repos/${target}/actions/runs?per_page=100" --jq '.workflow_runs[].id' 2>/dev/null || true)
+            del_runs=0
+            fail_runs=0
+
+            if [ "$DRY_RUN" = "true" ]; then
+              echo "DRY RUN: Would delete ${#run_ids[@]} workflow runs" >> "$REPORT_FILE"
+              echo "Actions (Dry Run): ${#run_ids[@]}" >> "$TG_SUMMARY_FILE"
+              echo "| [Repo] Runs | DRY_RUN | ${#run_ids[@]} found |" >> "$summary"
+            else
+              for rid in "${run_ids[@]}"; do
+                [ -z "$rid" ] && continue
+                if [ "$CURRENT_REPO_FULL" = "$target" ] && [ "$rid" = "$CURRENT_RUN_ID" ]; then
+                  continue
+                fi
+                if gh api -X DELETE "repos/${target}/actions/runs/${rid}" >/dev/null 2>&1; then
+                  del_runs=$((del_runs + 1))
+                else
+                  fail_runs=$((fail_runs + 1))
+                fi
+              done
+              echo "Workflow Runs Deleted: ${del_runs} (Failed/Skipped: ${fail_runs})" >> "$REPORT_FILE"
+              echo "Actions Deleted: ${del_runs}" >> "$TG_SUMMARY_FILE"
+              echo "| [Repo] Runs | OK | ${del_runs} deleted (${fail_runs} failed) |" >> "$summary"
+            fi
+          fi
+
+          if [ "$DO_COMMENTS" = "true" ]; then
+            del_issue_c=0
+            del_commit_c=0
+            del_pr_c=0
+
+            mapfile -t issue_cids < <(gh api --paginate "repos/${target}/issues/comments?per_page=100" --jq '.[].id' 2>/dev/null || true)
+            mapfile -t commit_cids < <(gh api --paginate "repos/${target}/comments?per_page=100" --jq '.[].id' 2>/dev/null || true)
+            mapfile -t pr_cids < <(gh api --paginate "repos/${target}/pulls/comments?per_page=100" --jq '.[].id' 2>/dev/null || true)
+
+            if [ "$DRY_RUN" = "true" ]; then
+              total_found=$(( ${#issue_cids[@]} + ${#commit_cids[@]} + ${#pr_cids[@]} ))
+              echo "DRY RUN: Would delete ${total_found} comments" >> "$REPORT_FILE"
+              echo "Comments (Dry Run): ${total_found}" >> "$TG_SUMMARY_FILE"
+              echo "| [Repo] Comments | DRY_RUN | ${total_found} found |" >> "$summary"
+            else
+              for cid in "${issue_cids[@]}"; do
+                [ -z "$cid" ] && continue
+                gh api -X DELETE "repos/${target}/issues/comments/${cid}" >/dev/null 2>&1 && del_issue_c=$((del_issue_c + 1)) || true
+              done
+              for cid in "${commit_cids[@]}"; do
+                [ -z "$cid" ] && continue
+                gh api -X DELETE "repos/${target}/comments/${cid}" >/dev/null 2>&1 && del_commit_c=$((del_commit_c + 1)) || true
+              done
+              for cid in "${pr_cids[@]}"; do
+                [ -z "$cid" ] && continue
+                gh api -X DELETE "repos/${target}/pulls/comments/${cid}" >/dev/null 2>&1 && del_pr_c=$((del_pr_c + 1)) || true
+              done
+              total_comments=$((del_issue_c + del_commit_c + del_pr_c))
+              echo "Comments Deleted: ${total_comments} (Issues: ${del_issue_c}, Commits: ${del_commit_c}, PRs: ${del_pr_c})" >> "$REPORT_FILE"
+              echo "Comments Deleted: ${total_comments}" >> "$TG_SUMMARY_FILE"
+              echo "| [Repo] Comments | OK | ${total_comments} deleted |" >> "$summary"
+            fi
+          fi
+
+          if [ "$DO_RESET" = "true" ]; then
+            auth_b64=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w 0)
+            trap 'unset auth_b64 || true' EXIT
+
+            ok_count=0
+            fail_count=0
+
+            while IFS= read -r br; do
+              [ -z "$br" ] && continue
+              slug=$(printf '%s' "$br" | tr '[:upper:]./' '[:lower:]__')
+              dir="$RUNNER_TEMP/repo-${slug}"
+              rm -rf "$dir"
+
+              if ! git -c "http.extraheader=AUTHORIZATION: basic $auth_b64" ls-remote --exit-code --heads "https://github.com/${target}.git" "$br" >/dev/null 2>&1; then
+                echo "SKIP: ${br} (branch not found)" >> "$REPORT_FILE"
+                echo "| ${br} | SKIPPED | Branch not found |" >> "$summary"
+                continue
+              fi
+
+              if [ "$DRY_RUN" = "true" ]; then
+                echo "DRY RUN: ${br} ready for orphan reset & junk cleanup" >> "$REPORT_FILE"
+                echo "| ${br} | DRY_RUN | Ready to reset |" >> "$summary"
+                ok_count=$((ok_count + 1))
+                continue
+              fi
+
+              git -c "http.extraheader=AUTHORIZATION: basic $auth_b64" clone --single-branch --branch "$br" "https://github.com/${target}.git" "$dir"
+              git -C "$dir" config user.name "Sawaj Studio Cleaner"
+              git -C "$dir" config user.email "cleaner@sawajstudio.com"
+
+              removed=$(python3 "$CLEANER_SCRIPT" "$dir")
+              echo "Junk Removed (${br}): ${removed} items"
+
+              git -C "$dir" checkout --orphan "fresh_${slug}"
+              git -C "$dir" add -A
+              git -C "$dir" commit -m "Fresh Start (${br}): Cleaned history and junk"
+              git -C "$dir" branch -M "$br"
+
+              set +e
+              PUSH_OUT=$(git -C "$dir" -c "http.extraheader=AUTHORIZATION: basic $auth_b64" push -f origin "HEAD:refs/heads/${br}" 2>&1)
+              PUSH_RC=$?
+              set -e
+
+              echo "$PUSH_OUT"
+              rm -rf "$dir"
+
+              if [ "$PUSH_RC" -eq 0 ]; then
+                echo "History Reset (${br}): SUCCESS (Junk removed: ${removed})" >> "$REPORT_FILE"
+                echo "| ${br} | OK | History reset, ${removed} junk removed |" >> "$summary"
+                ok_count=$((ok_count + 1))
+              else
+                echo "History Reset (${br}): FAILED ($PUSH_RC)" >> "$REPORT_FILE"
+                echo "$PUSH_OUT" >> "$REPORT_FILE"
+                echo "| ${br} | FAILED | Push exit ${PUSH_RC} |" >> "$summary"
+                fail_count=$((fail_count + 1))
+              fi
+            done < "$REPORT_DIR/selected_branches.txt"
+
+            echo "History Reset: ${ok_count} OK | ${fail_count} FAILED" >> "$TG_SUMMARY_FILE"
+            if [ "$fail_count" -gt 0 ]; then
+              exit 1
+            fi
+          fi
+
+          echo "======================================================" >> "$REPORT_FILE"
+          echo "Finished UTC: $(date -u)" >> "$REPORT_FILE"
+
+      - name: Telegram Report
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set +e
+          REPORT_DIR="$RUNNER_TEMP/sawaj_reset_reports"
+          REPORT_FILE="$REPORT_DIR/report.txt"
+          TG_SUMMARY_FILE="$REPORT_DIR/tg.txt"
+
+          if [ -n "${TELEGRAM_TOKEN:-}" ] && [ -n "${TELEGRAM_CHAT_ID:-}" ]; then
+            if [ -s "$TG_SUMMARY_FILE" ]; then
+              curl -fsS --max-time 30 -X POST "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage" \
+                -d "chat_id=${TELEGRAM_CHAT_ID}" \
+                --data-urlencode "text=$(cat "$TG_SUMMARY_FILE")" >/dev/null || true
+            fi
+            if [ -s "$REPORT_FILE" ]; then
+              curl -fsS --max-time 30 -X POST "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendDocument" \
+                -F "chat_id=${TELEGRAM_CHAT_ID}" \
+                -F "document=@${REPORT_FILE}" \
+                -F "caption=Sawaj Cleaner Report" >/dev/null || true
+            fi
+          fi

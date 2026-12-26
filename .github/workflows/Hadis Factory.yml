@@ -1,0 +1,197 @@
+name: "2. Long / Short / Story Hadis Factory"
+
+on:
+  workflow_dispatch:
+    inputs:
+      story:
+        description: "📖 Story Hadis (2 clips, 55s)"
+        type: boolean
+        required: false
+        default: false
+      short:
+        description: "📱 Short Hadis (4 clips, 125s)"
+        type: boolean
+        required: false
+        default: false
+      long:
+        description: "🎥 Long Hadis (8 clips, 190s)"
+        type: boolean
+        required: false
+        default: false
+
+concurrency:
+  group: sawaj-hadis-factory
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  run-hadis:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - name: Setup FFmpeg & Python
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg fontconfig libass9
+          python3 -m pip install -q --upgrade pip
+          python3 -m pip install -q requests pillow edge-tts
+
+      - name: Checkout VIDEO_asset (Fonts + Logo)
+        uses: actions/checkout@v4
+        continue-on-error: true
+        with:
+          token: ${{ secrets.TOKEN_GITHUB }}
+          ref: VIDEO_asset.branch_factory
+          path: Factory_asset
+
+      - name: Prepare fonts_local + logo_clean.png
+        run: |
+          mkdir -p fonts_local
+          if [ -d "Factory_asset" ]; then
+            find Factory_asset -type f \( -name "*.ttf" -o -name "*.otf" \) -exec cp {} fonts_local/ \; 2>/dev/null || true
+            find Factory_asset -iname "*logo*.png" -exec cp {} ./logo_clean.png \; 2>/dev/null || true
+          fi
+          ls -la fonts_local | head -20
+          ls -la logo_clean.png || true
+
+      # ============ STORY ============
+      - name: Checkout STORY
+        if: ${{ inputs.story }}
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.TOKEN_GITHUB }}
+          ref: STORY_VIDEO.branch_factory
+          path: factory_story
+          fetch-depth: 1
+
+      - name: Run STORY
+        if: ${{ inputs.story }}
+        continue-on-error: true
+        working-directory: factory_story
+        env:
+          HADITH_CLIPS: "2"
+          TARGET_DURATION: "55"
+          RESOLUTION: "1080:1920"
+          FACTORY_NAME: "StoryHadis"
+          GDRIVE_FOLDER_ID: ${{ secrets.FINAL_VIDEOS_GDRIVE_F_STORY_VIDEOS_ID }}
+          INTRO_DRIVE_ID: ${{ secrets.VIDEO_RENDER_GDRIVE_F_INTRO_VIDEOS_ID }}
+          OUTRO_DRIVE_ID: ${{ secrets.VIDEO_RENDER_GDRIVE_F_OUTRO_VIDEOS_ID }}
+          CTA_DRIVE_ID: ${{ secrets.VIDEO_RENDER_GDRIVE_F_CTA_VIDEOS_ID }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+          PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+          GDRIVE_CLIENT_ID: ${{ secrets.GDRIVE_CLIENT_ID }}
+          GDRIVE_CLIENT_SECRET: ${{ secrets.GDRIVE_CLIENT_SECRET }}
+          GDRIVE_REFRESH_TOKEN: ${{ secrets.GDRIVE_REFRESH_TOKEN }}
+          TELEGRAM_API_REPORT_TOKEN: ${{ secrets.TELEGRAM_API_REPORT_TOKEN }}
+          TELEGRAM_API_REPORT_CHAT_ID: ${{ secrets.TELEGRAM_API_REPORT_CHAT_ID }}
+        run: |
+          mkdir -p fonts_local
+          cp ../fonts_local/* fonts_local/ 2>/dev/null || true
+          cp ../logo_clean.png . 2>/dev/null || true
+          python3 pipeline/worker.py
+
+      # ============ SHORT ============
+      - name: Checkout SHORT
+        if: ${{ inputs.short }}
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.TOKEN_GITHUB }}
+          ref: SHORT_VIDEO.branch_factory
+          path: factory_short
+          fetch-depth: 1
+
+      - name: Run SHORT
+        if: ${{ inputs.short }}
+        continue-on-error: true
+        working-directory: factory_short
+        env:
+          HADITH_CLIPS: "4"
+          TARGET_DURATION: "125"
+          RESOLUTION: "1080:1920"
+          FACTORY_NAME: "ShortHadis"
+          GDRIVE_FOLDER_ID: ${{ secrets.FINAL_VIDEOS_GDRIVE_F_SHORT_VIDEOS_ID }}
+          INTRO_DRIVE_ID: ${{ secrets.VIDEO_RENDER_GDRIVE_F_INTRO_VIDEOS_ID }}
+          OUTRO_DRIVE_ID: ${{ secrets.VIDEO_RENDER_GDRIVE_F_OUTRO_VIDEOS_ID }}
+          CTA_DRIVE_ID: ${{ secrets.VIDEO_RENDER_GDRIVE_F_CTA_VIDEOS_ID }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+          PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+          GDRIVE_CLIENT_ID: ${{ secrets.GDRIVE_CLIENT_ID }}
+          GDRIVE_CLIENT_SECRET: ${{ secrets.GDRIVE_CLIENT_SECRET }}
+          GDRIVE_REFRESH_TOKEN: ${{ secrets.GDRIVE_REFRESH_TOKEN }}
+          TELEGRAM_API_REPORT_TOKEN: ${{ secrets.TELEGRAM_API_REPORT_TOKEN }}
+          TELEGRAM_API_REPORT_CHAT_ID: ${{ secrets.TELEGRAM_API_REPORT_CHAT_ID }}
+        run: |
+          mkdir -p fonts_local
+          cp ../fonts_local/* fonts_local/ 2>/dev/null || true
+          cp ../logo_clean.png . 2>/dev/null || true
+          python3 pipeline/worker.py
+
+      # ============ LONG ============
+      - name: Checkout LONG
+        if: ${{ inputs.long }}
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.TOKEN_GITHUB }}
+          ref: LONG_VIDEO.branch_factory
+          path: factory_long
+          fetch-depth: 1
+
+      - name: Run LONG
+        if: ${{ inputs.long }}
+        continue-on-error: true
+        working-directory: factory_long
+        env:
+          HADITH_CLIPS: "8"
+          TARGET_DURATION: "190"
+          RESOLUTION: "1920:1080"
+          FACTORY_NAME: "LongHadis"
+          GDRIVE_FOLDER_ID: ${{ secrets.FINAL_VIDEOS_GDRIVE_F_LONG_VIDEOS_ID }}
+          INTRO_DRIVE_ID: ${{ secrets.VIDEO_RENDER_GDRIVE_F_INTRO_VIDEOS_ID }}
+          OUTRO_DRIVE_ID: ${{ secrets.VIDEO_RENDER_GDRIVE_F_OUTRO_VIDEOS_ID }}
+          CTA_DRIVE_ID: ${{ secrets.VIDEO_RENDER_GDRIVE_F_CTA_VIDEOS_ID }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+          PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+          GDRIVE_CLIENT_ID: ${{ secrets.GDRIVE_CLIENT_ID }}
+          GDRIVE_CLIENT_SECRET: ${{ secrets.GDRIVE_CLIENT_SECRET }}
+          GDRIVE_REFRESH_TOKEN: ${{ secrets.GDRIVE_REFRESH_TOKEN }}
+          TELEGRAM_API_REPORT_TOKEN: ${{ secrets.TELEGRAM_API_REPORT_TOKEN }}
+          TELEGRAM_API_REPORT_CHAT_ID: ${{ secrets.TELEGRAM_API_REPORT_CHAT_ID }}
+        run: |
+          mkdir -p fonts_local
+          cp ../fonts_local/* fonts_local/ 2>/dev/null || true
+          cp ../logo_clean.png . 2>/dev/null || true
+          python3 pipeline/worker.py
+
+      - name: Commit state to VIDEO_asset
+        if: always()
+        env:
+          TOKEN_GITHUB: ${{ secrets.TOKEN_GITHUB }}
+        run: |
+          if [ -d "Factory_asset/.git" ]; then
+            cd Factory_asset
+            git config user.name "github-actions[bot]"
+            git config user.email "bot@noreply.github.com"
+            git add state/ 2>/dev/null || true
+            if ! git diff --staged --quiet; then
+              git commit -m "chore: update state [ci skip]"
+              git pull --rebase origin HEAD || true
+              git push "https://x-access-token:${TOKEN_GITHUB}@github.com/${{ github.repository }}.git" HEAD:VIDEO_asset.branch_factory || true
+            fi
+          fi

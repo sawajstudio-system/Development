@@ -1,0 +1,173 @@
+name: "Intro  Outro  CTA Factory"
+
+on:
+  workflow_dispatch:
+    inputs:
+      intro:
+        description: "🎬 Intro (3s) banana hai?"
+        type: boolean
+        required: false
+        default: false
+      outro:
+        description: "🌙 Outro (2s) banana hai?"
+        type: boolean
+        required: false
+        default: false
+      cta:
+        description: "📢 CTA (5s) banana hai?"
+        type: boolean
+        required: false
+        default: false
+
+concurrency:
+  group: sawaj-segment-factory
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  run-segments:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Setup FFmpeg & Python
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg fontconfig libass9
+          python3 -m pip install -q --upgrade pip
+          python3 -m pip install -q requests pillow edge-tts
+
+      - name: Checkout VIDEO_asset (Fonts + Logo)
+        uses: actions/checkout@v4
+        continue-on-error: true
+        with:
+          token: ${{ secrets.TOKEN_GITHUB }}
+          ref: VIDEO_asset.branch_factory
+          path: Factory_asset
+
+      - name: Prepare fonts_local + logo_clean.png
+        run: |
+          mkdir -p fonts_local
+          if [ -d "Factory_asset" ]; then
+            find Factory_asset -type f \( -name "*.ttf" -o -name "*.otf" \) -exec cp {} fonts_local/ \; 2>/dev/null || true
+            find Factory_asset -iname "*logo*.png" -exec cp {} ./logo_clean.png \; 2>/dev/null || true
+          fi
+          ls -la fonts_local | head -20
+          ls -la logo_clean.png || true
+
+      # ============ INTRO ============
+      - name: Checkout INTRO
+        if: ${{ inputs.intro }}
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.TOKEN_GITHUB }}
+          ref: INTRO_VIDEO.branch_factory
+          path: factory_intro
+          fetch-depth: 1
+
+      - name: Run INTRO
+        if: ${{ inputs.intro }}
+        continue-on-error: true
+        working-directory: factory_intro
+        env:
+          DURATION: "3"
+          SEGMENT_TEXT: "SAWAJ STUDIO"
+          SEGMENT_KIND: "intro"
+          RESOLUTION: "1080:1920"
+          GDRIVE_FOLDER_ID: ${{ secrets.VIDEO_RENDER_GDRIVE_F_INTRO_VIDEOS_ID }}
+          PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+          GDRIVE_CLIENT_ID: ${{ secrets.GDRIVE_CLIENT_ID }}
+          GDRIVE_CLIENT_SECRET: ${{ secrets.GDRIVE_CLIENT_SECRET }}
+          GDRIVE_REFRESH_TOKEN: ${{ secrets.GDRIVE_REFRESH_TOKEN }}
+          TELEGRAM_API_REPORT_TOKEN: ${{ secrets.TELEGRAM_API_REPORT_TOKEN }}
+          TELEGRAM_API_REPORT_CHAT_ID: ${{ secrets.TELEGRAM_API_REPORT_CHAT_ID }}
+        run: |
+          mkdir -p fonts_local
+          cp ../fonts_local/* fonts_local/ 2>/dev/null || true
+          cp ../logo_clean.png . 2>/dev/null || true
+          python3 pipeline/worker.py
+
+      # ============ OUTRO ============
+      - name: Checkout OUTRO
+        if: ${{ inputs.outro }}
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.TOKEN_GITHUB }}
+          ref: OUTRO_VIDEO.branch_factory
+          path: factory_outro
+          fetch-depth: 1
+
+      - name: Run OUTRO
+        if: ${{ inputs.outro }}
+        continue-on-error: true
+        working-directory: factory_outro
+        env:
+          DURATION: "2"
+          SEGMENT_TEXT: "ALLAH HAFIZ"
+          SEGMENT_KIND: "outro"
+          RESOLUTION: "1080:1920"
+          GDRIVE_FOLDER_ID: ${{ secrets.VIDEO_RENDER_GDRIVE_F_OUTRO_VIDEOS_ID }}
+          PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+          GDRIVE_CLIENT_ID: ${{ secrets.GDRIVE_CLIENT_ID }}
+          GDRIVE_CLIENT_SECRET: ${{ secrets.GDRIVE_CLIENT_SECRET }}
+          GDRIVE_REFRESH_TOKEN: ${{ secrets.GDRIVE_REFRESH_TOKEN }}
+          TELEGRAM_API_REPORT_TOKEN: ${{ secrets.TELEGRAM_API_REPORT_TOKEN }}
+          TELEGRAM_API_REPORT_CHAT_ID: ${{ secrets.TELEGRAM_API_REPORT_CHAT_ID }}
+        run: |
+          mkdir -p fonts_local
+          cp ../fonts_local/* fonts_local/ 2>/dev/null || true
+          cp ../logo_clean.png . 2>/dev/null || true
+          python3 pipeline/worker.py
+
+      # ============ CTA ============
+      - name: Checkout CTA
+        if: ${{ inputs.cta }}
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.TOKEN_GITHUB }}
+          ref: CTA_VIDEO.branch_factory
+          path: factory_cta
+          fetch-depth: 1
+
+      - name: Run CTA
+        if: ${{ inputs.cta }}
+        continue-on-error: true
+        working-directory: factory_cta
+        env:
+          DURATION: "5"
+          SEGMENT_TEXT: "FOLLOW SHARE"
+          SEGMENT_KIND: "cta"
+          RESOLUTION: "1080:1920"
+          GDRIVE_FOLDER_ID: ${{ secrets.VIDEO_RENDER_GDRIVE_F_CTA_VIDEOS_ID }}
+          PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+          GDRIVE_CLIENT_ID: ${{ secrets.GDRIVE_CLIENT_ID }}
+          GDRIVE_CLIENT_SECRET: ${{ secrets.GDRIVE_CLIENT_SECRET }}
+          GDRIVE_REFRESH_TOKEN: ${{ secrets.GDRIVE_REFRESH_TOKEN }}
+          TELEGRAM_API_REPORT_TOKEN: ${{ secrets.TELEGRAM_API_REPORT_TOKEN }}
+          TELEGRAM_API_REPORT_CHAT_ID: ${{ secrets.TELEGRAM_API_REPORT_CHAT_ID }}
+        run: |
+          mkdir -p fonts_local
+          cp ../fonts_local/* fonts_local/ 2>/dev/null || true
+          cp ../logo_clean.png . 2>/dev/null || true
+          python3 pipeline/worker.py
+
+      - name: Commit state to VIDEO_asset
+        if: always()
+        env:
+          TOKEN_GITHUB: ${{ secrets.TOKEN_GITHUB }}
+        run: |
+          if [ -d "Factory_asset/.git" ]; then
+            cd Factory_asset
+            git config user.name "github-actions[bot]"
+            git config user.email "bot@noreply.github.com"
+            git add state/ 2>/dev/null || true
+            if ! git diff --staged --quiet; then
+              git commit -m "chore: update state [skip ci]"
+              git pull --rebase origin HEAD || true
+              git push "https://x-access-token:${TOKEN_GITHUB}@github.com/${{ github.repository }}.git" HEAD:VIDEO_asset.branch_factory || true
+            fi
+          fi
