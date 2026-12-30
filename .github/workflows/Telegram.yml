@@ -1,143 +1,77 @@
-name: Repo PDF Report to Telegram
+name: Export Repo to Single TXT
 
 on:
   workflow_dispatch:
-  push:
-    branches: [ main ]
 
 jobs:
-  generate-and-send-report:
+  export:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout Repository
+      - name: Checkout repository
         uses: actions/checkout@v4
-        with:
-          fetch-depth: 10
 
-      - name: Setup Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-
-      - name: Install dependencies
-        run: pip install fpdf2 requests
-
-      - name: Generate PDF Report
-        env:
-          REPO_NAME: ${{ github.repository }}
-          BRANCH_NAME: ${{ github.ref_name }}
-          RUN_ACTOR: ${{ github.actor }}
-          GH_API_TOKEN: ${{ secrets.TOKEN_GITHUB }}
+      - name: Combine repo files into a single txt file
         run: |
-          python - << 'EOF'
-          import os
-          import subprocess
-          import requests
-          from datetime import datetime, timezone
-          from fpdf import FPDF
+          OUTPUT_FILE="repo_dump.txt"
+          rm -f "$OUTPUT_FILE"
 
-          repo = os.environ.get("REPO_NAME", "Repo")
-          token = os.environ.get("GH_API_TOKEN", "")
+          echo "=== REPOSITORY FILE STRUCTURE ===" >> "$OUTPUT_FILE"
+          find . -not -path '*/.git/*' -not -name "$OUTPUT_FILE" | sort >> "$OUTPUT_FILE"
+          echo -e "\n\n=== FILE CONTENTS ===" >> "$OUTPUT_FILE"
 
-          headers = {"Accept": "application/vnd.github+json"}
-          if token:
-              headers["Authorization"] = f"Bearer {token}"
+          find . -type f -not -path '*/.git/*' -not -name "$OUTPUT_FILE" | sort | while read -r file; do
+            echo -e "\n--------------------------------------------------" >> "$OUTPUT_FILE"
+            echo "FILE: $file" >> "$OUTPUT_FILE"
+            echo "--------------------------------------------------" >> "$OUTPUT_FILE"
+            if file "$file" | grep -q "text"; then
+              cat "$file" >> "$OUTPUT_FILE"
+            else
+              echo "[Binary or non-text file skipped]" >> "$OUTPUT_FILE"
+            fi
+            echo "" >> "$OUTPUT_FILE"
+          done
 
-          def gh_get(path):
-              if not token:
-                  return None, "TOKEN_GITHUB not set"
-              r = requests.get(f"https://api.github.com/{path}", headers=headers, timeout=20)
-              if r.status_code == 200:
-                  return r.json(), None
-              return None, f"HTTP {r.status_code}"
-
-          repo_meta, meta_err = gh_get(f"repos/{repo}")
-          branches, br_err = gh_get(f"repos/{repo}/branches?per_page=100")
-          pulls, pr_err = gh_get(f"repos/{repo}/pulls?state=open&per_page=100")
-
-          class ReportPDF(FPDF):
-              def header(self):
-                  self.set_font("Helvetica", "B", 14)
-                  self.cell(0, 10, f"Repository Report: {repo}", ln=True, align="C")
-                  now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
-                  self.set_font("Helvetica", "", 9)
-                  self.cell(
-                      0,
-                      6,
-                      f"Branch: {os.environ.get('BRANCH_NAME', '')} | Triggered by: {os.environ.get('RUN_ACTOR', '')} | Date (UTC): {now}",
-                      ln=True,
-                      align="C",
-                  )
-                  self.ln(4)
-
-          def safe_text(text):
-              return text.encode("latin-1", "replace").decode("latin-1")
-
-          pdf = ReportPDF()
-          pdf.set_auto_page_break(auto=True, margin=12)
-          pdf.add_page()
-
-          # 1. GitHub API Metadata (via TOKEN_GITHUB)
-          pdf.set_font("Helvetica", "B", 11)
-          pdf.cell(0, 8, "1. GitHub API Summary", ln=True)
-          pdf.set_font("Courier", "", 8)
-          if repo_meta:
-              pdf.multi_cell(
-                  0,
-                  5,
-                  safe_text(
-                      f"Private: {repo_meta.get('private')} | Default Branch: {repo_meta.get('default_branch')} | "
-                      f"Open Issues: {repo_meta.get('open_issues_count')} | Branches: {len(branches) if isinstance(branches, list) else br_err} | "
-                      f"Open PRs: {len(pulls) if isinstance(pulls, list) else pr_err}"
-                  ),
-              )
-          else:
-              pdf.multi_cell(0, 5, safe_text(f"API info unavailable ({meta_err or 'no response'})"))
-          pdf.ln(3)
-
-          # 2. Recent Commits
-          pdf.set_font("Helvetica", "B", 11)
-          pdf.cell(0, 8, "2. Recent Git Commits", ln=True)
-          pdf.set_font("Courier", "", 8)
-          commits = subprocess.getoutput("git log -n 10 --oneline")
-          pdf.multi_cell(0, 5, safe_text(commits))
-          pdf.ln(3)
-
-          # 3. Complete Repository Structure & File Sizes
-          pdf.set_font("Helvetica", "B", 11)
-          pdf.cell(0, 8, "3. Complete Repository Structure & File Sizes", ln=True)
-          pdf.set_font("Courier", "", 8)
-
-          file_count = 0
-          total_bytes = 0
-          for root, dirs, files in os.walk("."):
-              if ".git" in dirs:
-                  dirs.remove(".git")
-              dirs.sort()
-              files.sort()
-              for f in files:
-                  path = os.path.join(root, f)
-                  size = os.path.getsize(path)
-                  total_bytes += size
-                  file_count += 1
-                  pdf.multi_cell(0, 4.5, safe_text(f"{path} ({size:,} bytes)"))
-
-          pdf.ln(3)
-          pdf.set_font("Helvetica", "B", 10)
-          pdf.cell(0, 8, f"Summary: {file_count} files | Total size: {total_bytes / 1024:.2f} KB", ln=True)
-
-          pdf.output("repo_report.pdf")
-          print("PDF generated successfully.")
-          EOF
-
-      - name: Send PDF to Telegram
+      - name: Add Secrets to txt file
         env:
-          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_API_REPORT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_API_REPORT_CHAT_ID }}
-          REPO_NAME: ${{ github.repository }}
+          ANGES_API_KEY: ${{ secrets.ANGES_API_KEY }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          COHERE_API_KEY: ${{ secrets.COHERE_API_KEY }}
+          COVERR_API_KEY: ${{ secrets.COVERR_API_KEY }}
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+          FINAL_VIDEOS_GDRIVE_F_LONG_VIDEOS_ID: ${{ secrets.FINAL_VIDEOS_GDRIVE_F_LONG_VIDEOS_ID }}
+          FINAL_VIDEOS_GDRIVE_F_SHORT_VIDEOS_ID: ${{ secrets.FINAL_VIDEOS_GDRIVE_F_SHORT_VIDEOS_ID }}
+          FINAL_VIDEOS_GDRIVE_F_STORY_VIDEOS_ID: ${{ secrets.FINAL_VIDEOS_GDRIVE_F_STORY_VIDEOS_ID }}
+          FREESOUND_API_KEY: ${{ secrets.FREESOUND_API_KEY }}
+          GDRIVE_CLIENT_ID: ${{ secrets.GDRIVE_CLIENT_ID }}
+          GDRIVE_CLIENT_SECRET: ${{ secrets.GDRIVE_CLIENT_SECRET }}
+          GDRIVE_REFRESH_TOKEN: ${{ secrets.GDRIVE_REFRESH_TOKEN }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          MAGICHOUR_API_KEY: ${{ secrets.MAGICHOUR_API_KEY }}
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+          POLLINATIONS_API_KEY: ${{ secrets.POLLINATIONS_API_KEY }}
+          QF_CLIENT_ID: ${{ secrets.QF_CLIENT_ID }}
+          QF_CLIENT_SECRET: ${{ secrets.QF_CLIENT_SECRET }}
+          QF_ENV: ${{ secrets.QF_ENV }}
+          TANVO_API_KEY: ${{ secrets.TANVO_API_KEY }}
+          TELEGRAM_API_REPORT_CHAT_ID: ${{ secrets.TELEGRAM_API_REPORT_CHAT_ID }}
+          TELEGRAM_API_REPORT_TOKEN: ${{ secrets.TELEGRAM_API_REPORT_TOKEN }}
+          TOKEN_GITHUB: ${{ secrets.TOKEN_GITHUB }}
+          UMMAH_API_KEY: ${{ secrets.UMMAH_API_KEY }}
+          VIDEO_RENDER_GDRIVE_F_CTA_VIDEOS_ID: ${{ secrets.VIDEO_RENDER_GDRIVE_F_CTA_VIDEOS_ID }}
+          VIDEO_RENDER_GDRIVE_F_INTRO_VIDEOS_ID: ${{ secrets.VIDEO_RENDER_GDRIVE_F_INTRO_VIDEOS_ID }}
+          VIDEO_RENDER_GDRIVE_F_OUTRO_VIDEOS_ID: ${{ secrets.VIDEO_RENDER_GDRIVE_F_OUTRO_VIDEOS_ID }}
         run: |
-          curl -sS -X POST "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendDocument" \
-            -F chat_id="${TELEGRAM_CHAT_ID}" \
-            -F document=@"repo_report.pdf" \
-            -F caption="Repository PDF Report: ${REPO_NAME}"
+          echo -e "\n\n=== REPOSITORY SECRETS ===" >> repo_dump.txt
+          env | grep -E '^(ANGES_|CLOUDFLARE_|COHERE_|COVERR_|ELEVENLABS_|FINAL_VIDEOS_|FREESOUND_|GDRIVE_|GEMINI_|GROQ_|MAGICHOUR_|NVIDIA_|OPENROUTER_|PEXELS_|PIXABAY_|POLLINATIONS_|QF_|TANVO_|TELEGRAM_|TOKEN_GITHUB|UMMAH_|VIDEO_RENDER_)' | sort >> repo_dump.txt
+
+      - name: Upload repo_dump.txt as Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: repo-backup-txt
+          path: repo_dump.txt
