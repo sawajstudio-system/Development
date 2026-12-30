@@ -1,0 +1,526 @@
+name: "🎬 Sawajstudio Cinema CTA (Ultra v2.3 • Auto • Faceless)"
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cta:
+    runs-on: ubuntu-latest
+    env:
+      TOKEN_GITHUB: ${{ secrets.TOKEN_GITHUB }}
+      REPO_ADMIN_TOKEN: ${{ secrets.REPO_ADMIN_TOKEN }}
+      PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+      PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+      POLLINATIONS_API_KEY: ${{ secrets.POLLINATIONS_API_KEY }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      COHERE_API_KEY: ${{ secrets.COHERE_API_KEY }}
+      ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+      FREESOUND_API_KEY: ${{ secrets.FREESOUND_API_KEY }}
+      GDRIVE_CLIENT_ID: ${{ secrets.GDRIVE_CLIENT_ID }}
+      GDRIVE_CLIENT_SECRET: ${{ secrets.GDRIVE_CLIENT_SECRET }}
+      GDRIVE_REFRESH_TOKEN: ${{ secrets.GDRIVE_REFRESH_TOKEN }}
+      VIDEO_RENDER_GDRIVE_F_CTA_VIDEOS_ID: ${{ secrets.VIDEO_RENDER_GDRIVE_F_CTA_VIDEOS_ID }}
+      TELEGRAM_API_REPORT_TOKEN: ${{ secrets.TELEGRAM_API_REPORT_TOKEN }}
+      TELEGRAM_API_REPORT_CHAT_ID: ${{ secrets.TELEGRAM_API_REPORT_CHAT_ID }}
+      LOGO_URL: ${{ secrets.LOGO_URL }}
+      BRAND_TEXT: "Sawajstudio"
+
+    steps:
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install FFmpeg, locked bold font & deps
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg fontconfig fonts-dejavu-core librsvg2-bin
+          pip install -q requests edge-tts
+
+      - name: Generate unique faceless Sawajstudio CTA
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import pathlib
+          import random
+          import secrets
+          import subprocess
+          import time
+          import urllib.parse
+          import requests
+
+          BRAND = (os.getenv("BRAND_TEXT") or "Sawajstudio").strip()
+          RUN_ID = f"{int(time.time())}_{secrets.token_hex(4)}"
+          RNG = random.Random(secrets.randbelow(2**31 - 1))
+          W, H, FPS, DUR = 1080, 1920, 30, 5
+
+          WORK = pathlib.Path(f"/tmp/sawaj_cta_{RUN_ID}")
+          OUT = pathlib.Path("out")
+          WORK.mkdir(parents=True, exist_ok=True)
+          OUT.mkdir(parents=True, exist_ok=True)
+
+          LOCKED_FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+          FONT_OPT = f"fontfile={LOCKED_FONT}" if pathlib.Path(LOCKED_FONT).exists() else "font=DejaVu Sans"
+
+          BANNED = (
+              "face", "person", "people", "human", "man", "woman", "girl", "boy",
+              "portrait", "selfie", "model", "couple", "crowd", "child", "kid",
+              "family", "hands", "silhouette", "dancer", "singer", "speaker",
+          )
+
+          def is_faceless(item):
+              blob = f"{item.get('url', '')} {item.get('tags', '')}".lower()
+              return not any(w in blob for w in BANNED)
+
+          def valid_media(path: pathlib.Path, min_bytes: int = 2048) -> bool:
+              if not path.exists() or path.stat().st_size < min_bytes:
+                  return False
+              p = subprocess.run(
+                  ["ffprobe", "-v", "error", "-show_streams", str(path)],
+                  capture_output=True, text=True, timeout=20,
+              )
+              return p.returncode == 0 and len(p.stdout.strip()) > 0
+
+          PALETTES = [
+              ("0x090d16", "0x1b263b", "0xFFD166", "0xFFFFFF", "white@0.22"),
+              ("0x140b06", "0x3d1e0d", "0xFFE66D", "0xF4A261", "white@0.24"),
+              ("0x050b14", "0x0f2942", "0x66FCF1", "0xE0FBFC", "white@0.20"),
+              ("0x0d0714", "0x2a143d", "0xFF70A6", "0xF8F9FA", "white@0.22"),
+              ("0x07120e", "0x12382c", "0x52B788", "0xECFFF8", "white@0.20"),
+              ("0x101012", "0x26262b", "0xE50914", "0xFFFFFF", "white@0.25"),
+          ]
+
+          QUERIES = [
+              "abstract neon pulse dark background no people",
+              "electric light streaks motion no person",
+              "golden spark particles loop no people",
+              "futuristic energy ring dark no face",
+              "cinematic dark bokeh glow abstract no people",
+              "liquid metal dark abstract motion no people",
+              "minimal glowing lines dark background no people",
+          ]
+
+          MOTIONS = ["zoom_in", "zoom_out", "pan_left", "pan_right"]
+          SEED_CTAS = [
+              "LIKE AND SUBSCRIBE",
+              "FOLLOW FOR MORE",
+              "TURN ON NOTIFICATIONS",
+              "JOIN THE COMMUNITY",
+              "TAP SUBSCRIBE NOW",
+              "DON'T MISS NEXT",
+          ]
+
+          bg_a, bg_b, cta_col, brand_col, sheen_col = RNG.choice(PALETTES)
+          query = RNG.choice(QUERIES)
+          motion = RNG.choice(MOTIONS)
+          base_cta = RNG.choice(SEED_CTAS)
+
+          # Optional logo
+          logo_file = WORK / "logo.png"
+          has_logo = False
+          logo_url = (os.getenv("LOGO_URL") or "").strip()
+          if logo_url:
+              try:
+                  r = requests.get(logo_url, timeout=30)
+                  if r.ok and r.content:
+                      ext = urllib.parse.urlparse(logo_url).path.lower()
+                      if ext.endswith(".svg") or b"<svg" in r.content[:512]:
+                          raw_svg = WORK / "logo.svg"
+                          raw_svg.write_bytes(r.content)
+                          subprocess.run(
+                              ["rsvg-convert", "-w", "132", "-h", "132", str(raw_svg), "-o", str(logo_file)],
+                              check=True, timeout=30,
+                          )
+                      else:
+                          logo_file.write_bytes(r.content)
+                      has_logo = valid_media(logo_file, 256)
+              except Exception as exc:
+                  print(f"[logo] failed: {exc}")
+
+          # Unique punchy CTA via 4-provider failover
+          def clean_line(s):
+              return (s or "").splitlines()[0].strip().strip('"').strip("'").upper()[:30]
+
+          def generate_cta():
+              prompt = (
+                  f"Write one short punchy 2-4 word call-to-action inspired by '{base_cta}'. "
+                  "Uppercase, no emojis, no punctuation, plain text only."
+              )
+              providers = [
+                  ("gemini", lambda: requests.post(
+                      f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={os.getenv('GEMINI_API_KEY', '').strip()}",
+                      json={"contents": [{"parts": [{"text": prompt}]}]}, timeout=20,
+                  ) if os.getenv("GEMINI_API_KEY", "").strip() else None),
+                  ("groq", lambda: requests.post(
+                      "https://api.groq.com/openai/v1/chat/completions",
+                      headers={"Authorization": f"Bearer {os.getenv('GROQ_API_KEY', '').strip()}"},
+                      json={"model": "llama-3.1-8b-instant", "messages": [{"role": "user", "content": prompt}], "max_tokens": 20}, timeout=20,
+                  ) if os.getenv("GROQ_API_KEY", "").strip() else None),
+                  ("openrouter", lambda: requests.post(
+                      "https://openrouter.ai/api/v1/chat/completions",
+                      headers={"Authorization": f"Bearer {os.getenv('OPENROUTER_API_KEY', '').strip()}"},
+                      json={"model": "meta-llama/llama-3.1-8b-instruct:free", "messages": [{"role": "user", "content": prompt}], "max_tokens": 20}, timeout=20,
+                  ) if os.getenv("OPENROUTER_API_KEY", "").strip() else None),
+                  ("cohere", lambda: requests.post(
+                      "https://api.cohere.com/v2/chat",
+                      headers={"Authorization": f"Bearer {os.getenv('COHERE_API_KEY', '').strip()}"},
+                      json={"model": "command-r-08-2024", "messages": [{"role": "user", "content": prompt}], "max_tokens": 20}, timeout=20,
+                  ) if os.getenv("COHERE_API_KEY", "").strip() else None),
+              ]
+              for name, call in providers:
+                  try:
+                      r = call()
+                      if not r or not r.ok:
+                          continue
+                      data = r.json()
+                      if name == "gemini":
+                          txt = data["candidates"][0]["content"]["parts"][0]["text"]
+                      elif name in ("groq", "openrouter"):
+                          txt = data["choices"][0]["message"]["content"]
+                      else:
+                          txt = data["message"]["content"][0]["text"]
+                      out = clean_line(txt)
+                      if out:
+                          print(f"[cta] {name}: {out}")
+                          return out
+                  except Exception as exc:
+                      print(f"[cta] {name} failed: {exc}")
+              return base_cta
+
+          cta = generate_cta()
+
+          # Faceless background failover
+          bg_file = WORK / "bg.mp4"
+          bg_src = ""
+          bg_provider = "color"
+          is_file = False
+
+          k = (os.getenv("PEXELS_API_KEY") or "").strip()
+          if k and not is_file:
+              try:
+                  r = requests.get(
+                      "https://api.pexels.com/videos/search",
+                      headers={"Authorization": k},
+                      params={"query": query, "per_page": 20, "orientation": "portrait"},
+                      timeout=25,
+                  )
+                  if r.ok:
+                      vids = [v for v in r.json().get("videos", []) if is_faceless(v)]
+                      if vids:
+                          v = RNG.choice(vids)
+                          files = sorted(v.get("video_files", []), key=lambda x: x.get("height", 0), reverse=True)
+                          if files:
+                              dl = requests.get(files[0]["link"], stream=True, timeout=90)
+                              if dl.ok:
+                                  with open(bg_file, "wb") as f:
+                                      for ch in dl.iter_content(262144):
+                                          if ch:
+                                              f.write(ch)
+                                  if valid_media(bg_file, 10000):
+                                      bg_src, is_file, bg_provider = str(bg_file), True, "pexels"
+              except Exception as exc:
+                  print(f"[bg] pexels failed: {exc}")
+
+          k = (os.getenv("PIXABAY_API_KEY") or "").strip()
+          if k and not is_file:
+              try:
+                  r = requests.get(
+                      "https://pixabay.com/api/videos/",
+                      params={"key": k, "q": query, "per_page": 20},
+                      timeout=25,
+                  )
+                  if r.ok:
+                      hits = [h for h in r.json().get("hits", []) if is_faceless(h)]
+                      if hits:
+                          vids = RNG.choice(hits).get("videos", {})
+                          url = ((vids.get("large") or vids.get("medium") or vids.get("small") or {}).get("url") or "")
+                          if url:
+                              dl = requests.get(url, timeout=90)
+                              if dl.ok:
+                                  bg_file.write_bytes(dl.content)
+                                  if valid_media(bg_file, 10000):
+                                      bg_src, is_file, bg_provider = str(bg_file), True, "pixabay"
+              except Exception as exc:
+                  print(f"[bg] pixabay failed: {exc}")
+
+          k = (os.getenv("POLLINATIONS_API_KEY") or "").strip()
+          if k and not is_file:
+              try:
+                  prompt = (
+                      f"{query}, purely abstract call to action backdrop, "
+                      "no face, no person, no human, no body, no portrait, no silhouette, "
+                      "clean dark luxury cinema backdrop"
+                  )
+                  url = f"https://image.pollinations.ai/prompt/{urllib.parse.quote(prompt)}?width={W}&height={H}&nologo=true&seed={RNG.randint(1, 999999)}"
+                  dl = requests.get(url, headers={"Authorization": f"Bearer {k}"}, timeout=60)
+                  if dl.ok and dl.content:
+                      img_file = WORK / "bg.jpg"
+                      img_file.write_bytes(dl.content)
+                      if valid_media(img_file, 2048):
+                          bg_src, is_file, bg_provider = str(img_file), True, "pollinations"
+              except Exception as exc:
+                  print(f"[bg] pollinations failed: {exc}")
+
+          fallback_color = f"color=c={bg_a}:s={W}x{H}:r={FPS}:d={DUR}"
+          if not is_file:
+              bg_src = fallback_color
+              bg_provider = "color"
+
+          print(f"[bg] provider={bg_provider} query={query}")
+
+          # Voiceover (energetic short CTA)
+          voice_text = f"{cta.lower()}. {BRAND}."
+          voice_file = WORK / "voice.mp3"
+          voiced = False
+          k = (os.getenv("ELEVENLABS_API_KEY") or "").strip()
+          if k:
+              try:
+                  r = requests.post(
+                      "https://api.elevenlabs.io/v1/text-to-speech/21m00Tcm4TlvDq8ikWAM",
+                      headers={"xi-api-key": k, "Content-Type": "application/json"},
+                      json={"text": voice_text, "model_id": "eleven_multilingual_v2"}, timeout=60,
+                  )
+                  if r.ok and r.content:
+                      voice_file.write_bytes(r.content)
+                      voiced = valid_media(voice_file, 1024)
+              except Exception as exc:
+                  print(f"[voice] elevenlabs failed: {exc}")
+
+          if not voiced:
+              try:
+                  subprocess.run(
+                      ["edge-tts", "--voice", "en-IN-PrabhatNeural", "--text", voice_text, "--write-media", str(voice_file)],
+                      check=True, timeout=60,
+                  )
+                  voiced = valid_media(voice_file, 1024)
+              except Exception as exc:
+                  print(f"[voice] edge-tts failed: {exc}")
+
+          if not voiced:
+              subprocess.run(
+                  ["ffmpeg", "-y", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo", "-t", str(DUR), str(voice_file)],
+                  check=True,
+              )
+
+          # Optional SFX hit via Freesound
+          sfx_file = WORK / "sfx.mp3"
+          has_sfx = False
+          k = (os.getenv("FREESOUND_API_KEY") or "").strip()
+          if k:
+              try:
+                  r = requests.get(
+                      "https://freesound.org/apiv2/search/text/",
+                      params={"query": "cinematic notification click whoosh", "token": k, "page_size": 5}, timeout=20,
+                  )
+                  results = r.json().get("results", []) if r.ok else []
+                  if results:
+                      sid = RNG.choice(results)["id"]
+                      info = requests.get(f"https://freesound.org/apiv2/sounds/{sid}/", params={"token": k}, timeout=20)
+                      url = ((info.json().get("previews") or {}).get("preview-hq-mp3") or "") if info.ok else ""
+                      if url:
+                          dl = requests.get(url, timeout=45)
+                          if dl.ok and dl.content:
+                              sfx_file.write_bytes(dl.content)
+                              has_sfx = valid_media(sfx_file, 1024)
+              except Exception as exc:
+                  print(f"[sfx] failed: {exc}")
+
+          # Safe text files (CTA big hero on top, Sawajstudio signature underneath)
+          cta_txt = WORK / "cta.txt"
+          cta_txt.write_text(cta, encoding="utf-8")
+          brand_txt = WORK / "brand.txt"
+          brand_txt.write_text(BRAND, encoding="utf-8")
+
+          fade_out_start = DUR - 0.75
+          cta_alpha = f"if(lt(t,0.30),0,if(lt(t,0.90),(t-0.30)/0.6,if(gt(t,{fade_out_start}),max(0,1-(t-{fade_out_start})/0.75),1)))"
+          cta_y = f"(h-text_h)/2-70+if(lt(t,0.90),34*(1-min(1,max(0,(t-0.30)/0.6))),0)"
+          brand_alpha = f"if(lt(t,0.75),0,if(lt(t,1.35),(t-0.75)/0.6,if(gt(t,{fade_out_start}),max(0,1-(t-{fade_out_start})/0.75),1)))"
+          brand_y = f"(h-text_h)/2+105+if(lt(t,1.35),20*(1-min(1,max(0,(t-0.75)/0.6))),0)"
+
+          def esc(expr: str) -> str:
+              return expr.replace(":", "\\:").replace(",", "\\,")
+
+          draw_cta = (
+              f"drawtext={FONT_OPT}:textfile={cta_txt}:expansion=none:"
+              f"fontcolor={cta_col}:fontsize=88:borderw=3:bordercolor=black@0.8:"
+              f"shadowcolor=black@0.95:shadowx=0:shadowy=8:"
+              f"x=(w-text_w)/2:y={esc(cta_y)}:alpha={esc(cta_alpha)}"
+          )
+          draw_brand = (
+              f"drawtext={FONT_OPT}:textfile={brand_txt}:expansion=none:"
+              f"fontcolor={brand_col}:fontsize=64:borderw=2:bordercolor=black@0.7:"
+              f"shadowcolor=black@0.9:shadowx=0:shadowy=5:"
+              f"x=(w-text_w)/2:y={esc(brand_y)}:alpha={esc(brand_alpha)}"
+          )
+          sweep_x = esc(f"if(gte(t,0.9)*lte(t,2.5),-420+((t-0.9)/1.6)*({W}+840),-9999)")
+          sweep_expr = f"drawbox=x={sweep_x}:y=0:w=220:h={H}:color={sheen_col}:t=fill"
+
+          frames = DUR * FPS
+          out_mp4 = OUT / f"Sawajstudio_cta_{RUN_ID}.mp4"
+          script_file = WORK / "graph_cta.ffscript"
+
+          def build_cmd(src, file_mode, use_motion, include_logo, use_sfx):
+              ins = (["-stream_loop", "-1", "-i", src] if file_mode else ["-f", "lavfi", "-i", src]) + ["-i", str(voice_file)]
+              if file_mode:
+                  b = f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H}"
+                  if use_motion == "zoom_in":
+                      b += f",zoompan=z=min(1+0.18*on/{frames},1.18):x=(iw-iw/zoom)/2:y=(ih-ih/zoom)/2:d=1:s={W}x{H}:fps={FPS}"
+                  elif use_motion == "zoom_out":
+                      b += f",zoompan=z=max(1.18-0.18*on/{frames},1):x=(iw-iw/zoom)/2:y=(ih-ih/zoom)/2:d=1:s={W}x{H}:fps={FPS}"
+                  elif use_motion == "pan_left":
+                      b += f",zoompan=z=1.12:x=(iw-iw/zoom)*(1-min(on,{frames})/{frames}):y=(ih-ih/zoom)/2:d=1:s={W}x{H}:fps={FPS}"
+                  elif use_motion == "pan_right":
+                      b += f",zoompan=z=1.12:x=(iw-iw/zoom)*min(on,{frames})/{frames}:y=(ih-ih/zoom)/2:d=1:s={W}x{H}:fps={FPS}"
+                  else:
+                      b += f",fps={FPS}"
+              else:
+                  b = f"fps={FPS}"
+
+              grade = (
+                  f"eq=brightness=-0.16:contrast=1.18:saturation=1.15,"
+                  f"{sweep_expr},"
+                  f"vignette=PI/4,"
+                  f"noise=alls=7:allf=t+u,"
+                  f"fade=t=in:st=0:d=0.35,fade=t=out:st={fade_out_start}:d=0.75"
+              )
+
+              logo_chain = ""
+              base_v = "lit"
+              next_audio_idx = 2
+              if include_logo and has_logo:
+                  logo_idx = 2
+                  next_audio_idx = 3
+                  ins += ["-i", str(logo_file)]
+                  logo_chain = (
+                      f"[{logo_idx}:v]scale=128:128:force_original_aspect_ratio=decrease,format=rgba[lg];"
+                      f"[lit][lg]overlay=(W-w)/2:{H//2-300}:enable=gte(t\\,0.30)[with_logo];"
+                  )
+                  base_v = "with_logo"
+
+              vf = (
+                  f"[0:v]{b},split=2[bg_base][bg_glow];"
+                  f"[bg_glow]crop={W}:320:0:{H//2-230},drawtext={FONT_OPT}:textfile={cta_txt}:expansion=none:"
+                  f"fontcolor={cta_col}@0.55:fontsize=90:x=(w-text_w)/2:y=105,gblur=sigma=26[glow];"
+                  f"[bg_base][glow]overlay=0:{H//2-230}:enable=gte(t\\,0.30)[glowed];"
+                  f"[glowed]{grade},{draw_cta},{draw_brand},format=yuv420p[lit];"
+                  f"{logo_chain}"
+                  f"[{base_v}]format=yuv420p[v]"
+              )
+
+              sub_bass = f"sine=frequency=55:duration={DUR},afade=t=in:st=0.25:d=0.2,afade=t=out:st=1.4:d=1.6,volume=0.36[bass]"
+              chime = f"sine=frequency=659:duration=1.1,afade=t=in:st=0:d=0.03,afade=t=out:st=0.08:d=1.0,adelay=850|850,volume=0.14[chime]"
+              voice_chain = f"[1:a]adelay=550|550,volume=1.15,apad[vo]"
+
+              mix_inputs = ["[bass]", "[chime]", "[vo]"]
+              extra_audio = ""
+              if use_sfx and has_sfx:
+                  ins += ["-i", str(sfx_file)]
+                  extra_audio = f"[{next_audio_idx}:a]volume=0.25,apad[sfx];"
+                  mix_inputs.append("[sfx]")
+
+              fc = (
+                  f"{vf};"
+                  f"{sub_bass};{chime};{voice_chain};{extra_audio}"
+                  f"{''.join(mix_inputs)}amix=inputs={len(mix_inputs)}:duration=first:normalize=0,"
+                  f"afade=t=in:st=0:d=0.15,afade=t=out:st={fade_out_start}:d=0.75,alimiter=limit=0.92[a]"
+              )
+              script_file.write_text(fc, encoding="utf-8")
+
+              return [
+                  "ffmpeg", "-y", *ins,
+                  "-/filter_complex", str(script_file),
+                  "-map", "[v]", "-map", "[a]", "-t", str(DUR),
+                  "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+                  "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
+                  str(out_mp4),
+              ]
+
+          attempts = [
+              (bg_src, is_file, motion, True, has_sfx),
+              (bg_src, is_file, "none", True, False),
+              (fallback_color, False, "none", False, False),
+          ]
+          encoded = False
+          for idx, (s, fm, mot, lg, sfx_on) in enumerate(attempts, 1):
+              res = subprocess.run(build_cmd(s, fm, mot, lg, sfx_on), capture_output=True, text=True)
+              if res.returncode == 0 and out_mp4.exists() and out_mp4.stat().st_size > 10000:
+                  encoded = True
+                  print(f"[encode] success on attempt {idx} (motion={mot}, logo={lg}, sfx={sfx_on})")
+                  break
+              tail = "\n".join((res.stderr or "").splitlines()[-12:])
+              print(f"[encode] attempt {idx} failed (rc={res.returncode}):\n{tail}")
+
+          if not encoded:
+              raise SystemExit("All encode attempts failed.")
+
+          # Upload to Google Drive CTA folder
+          drive_id = ""
+          fid = (os.getenv("VIDEO_RENDER_GDRIVE_F_CTA_VIDEOS_ID") or "").strip()
+          cid = (os.getenv("GDRIVE_CLIENT_ID") or "").strip()
+          csec = (os.getenv("GDRIVE_CLIENT_SECRET") or "").strip()
+          rt = (os.getenv("GDRIVE_REFRESH_TOKEN") or "").strip()
+          if fid and cid and csec and rt:
+              try:
+                  tok = requests.post(
+                      "https://oauth2.googleapis.com/token",
+                      data={"client_id": cid, "client_secret": csec, "refresh_token": rt, "grant_type": "refresh_token"},
+                      timeout=30,
+                  ).json().get("access_token", "")
+                  if tok:
+                      r = requests.post(
+                          "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable",
+                          headers={"Authorization": f"Bearer {tok}", "Content-Type": "application/json; charset=UTF-8"},
+                          json={"name": out_mp4.name, "parents": [fid]}, timeout=30,
+                      )
+                      loc = r.headers.get("Location", "")
+                      if loc:
+                          with open(out_mp4, "rb") as f:
+                              up = requests.put(loc, data=f, headers={"Content-Type": "video/mp4"}, timeout=300)
+                          if up.status_code in (200, 201):
+                              drive_id = up.json().get("id", "")
+              except Exception as exc:
+                  print(f"[gdrive] failed: {exc}")
+
+          # Telegram delivery
+          tg_tok = (os.getenv("TELEGRAM_API_REPORT_TOKEN") or "").strip()
+          tg_chat = (os.getenv("TELEGRAM_API_REPORT_CHAT_ID") or "").strip()
+          if tg_tok and tg_chat:
+              try:
+                  with open(out_mp4, "rb") as f:
+                      requests.post(
+                          f"https://api.telegram.org/bot{tg_tok}/sendVideo",
+                          data={"chat_id": tg_chat, "caption": f"🎬 {BRAND} CTA\n{cta}\n🆔 {RUN_ID}\n📁 {drive_id or 'artifact'}"},
+                          files={"video": f}, timeout=180,
+                      )
+              except Exception as exc:
+                  print(f"[telegram] failed: {exc}")
+
+          (OUT / f"Sawajstudio_cta_{RUN_ID}.json").write_text(
+              json.dumps({
+                  "run_id": RUN_ID, "brand": BRAND, "cta": cta, "font": LOCKED_FONT,
+                  "logo_used": has_logo, "bg_provider": bg_provider, "query": query,
+                  "motion": motion, "palette": bg_a, "faceless": True, "sfx": has_sfx,
+                  "drive_id": drive_id, "file": str(out_mp4),
+              }, indent=2),
+              encoding="utf-8",
+          )
+          print("DONE:", out_mp4, "| drive:", drive_id)
+          PY
+
+      - name: Upload unique CTA artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Sawajstudio-cta-${{ github.run_id }}
+          path: |
+            out/*.mp4
+            out/*.json
+          if-no-files-found: warn
