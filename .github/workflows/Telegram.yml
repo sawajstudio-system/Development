@@ -1,0 +1,143 @@
+name: Repo PDF Report to Telegram
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  generate-and-send-report:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 10
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: pip install fpdf2 requests
+
+      - name: Generate PDF Report
+        env:
+          REPO_NAME: ${{ github.repository }}
+          BRANCH_NAME: ${{ github.ref_name }}
+          RUN_ACTOR: ${{ github.actor }}
+          GH_API_TOKEN: ${{ secrets.TOKEN_GITHUB }}
+        run: |
+          python - << 'EOF'
+          import os
+          import subprocess
+          import requests
+          from datetime import datetime, timezone
+          from fpdf import FPDF
+
+          repo = os.environ.get("REPO_NAME", "Repo")
+          token = os.environ.get("GH_API_TOKEN", "")
+
+          headers = {"Accept": "application/vnd.github+json"}
+          if token:
+              headers["Authorization"] = f"Bearer {token}"
+
+          def gh_get(path):
+              if not token:
+                  return None, "TOKEN_GITHUB not set"
+              r = requests.get(f"https://api.github.com/{path}", headers=headers, timeout=20)
+              if r.status_code == 200:
+                  return r.json(), None
+              return None, f"HTTP {r.status_code}"
+
+          repo_meta, meta_err = gh_get(f"repos/{repo}")
+          branches, br_err = gh_get(f"repos/{repo}/branches?per_page=100")
+          pulls, pr_err = gh_get(f"repos/{repo}/pulls?state=open&per_page=100")
+
+          class ReportPDF(FPDF):
+              def header(self):
+                  self.set_font("Helvetica", "B", 14)
+                  self.cell(0, 10, f"Repository Report: {repo}", ln=True, align="C")
+                  now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+                  self.set_font("Helvetica", "", 9)
+                  self.cell(
+                      0,
+                      6,
+                      f"Branch: {os.environ.get('BRANCH_NAME', '')} | Triggered by: {os.environ.get('RUN_ACTOR', '')} | Date (UTC): {now}",
+                      ln=True,
+                      align="C",
+                  )
+                  self.ln(4)
+
+          def safe_text(text):
+              return text.encode("latin-1", "replace").decode("latin-1")
+
+          pdf = ReportPDF()
+          pdf.set_auto_page_break(auto=True, margin=12)
+          pdf.add_page()
+
+          # 1. GitHub API Metadata (via TOKEN_GITHUB)
+          pdf.set_font("Helvetica", "B", 11)
+          pdf.cell(0, 8, "1. GitHub API Summary", ln=True)
+          pdf.set_font("Courier", "", 8)
+          if repo_meta:
+              pdf.multi_cell(
+                  0,
+                  5,
+                  safe_text(
+                      f"Private: {repo_meta.get('private')} | Default Branch: {repo_meta.get('default_branch')} | "
+                      f"Open Issues: {repo_meta.get('open_issues_count')} | Branches: {len(branches) if isinstance(branches, list) else br_err} | "
+                      f"Open PRs: {len(pulls) if isinstance(pulls, list) else pr_err}"
+                  ),
+              )
+          else:
+              pdf.multi_cell(0, 5, safe_text(f"API info unavailable ({meta_err or 'no response'})"))
+          pdf.ln(3)
+
+          # 2. Recent Commits
+          pdf.set_font("Helvetica", "B", 11)
+          pdf.cell(0, 8, "2. Recent Git Commits", ln=True)
+          pdf.set_font("Courier", "", 8)
+          commits = subprocess.getoutput("git log -n 10 --oneline")
+          pdf.multi_cell(0, 5, safe_text(commits))
+          pdf.ln(3)
+
+          # 3. Complete Repository Structure & File Sizes
+          pdf.set_font("Helvetica", "B", 11)
+          pdf.cell(0, 8, "3. Complete Repository Structure & File Sizes", ln=True)
+          pdf.set_font("Courier", "", 8)
+
+          file_count = 0
+          total_bytes = 0
+          for root, dirs, files in os.walk("."):
+              if ".git" in dirs:
+                  dirs.remove(".git")
+              dirs.sort()
+              files.sort()
+              for f in files:
+                  path = os.path.join(root, f)
+                  size = os.path.getsize(path)
+                  total_bytes += size
+                  file_count += 1
+                  pdf.multi_cell(0, 4.5, safe_text(f"{path} ({size:,} bytes)"))
+
+          pdf.ln(3)
+          pdf.set_font("Helvetica", "B", 10)
+          pdf.cell(0, 8, f"Summary: {file_count} files | Total size: {total_bytes / 1024:.2f} KB", ln=True)
+
+          pdf.output("repo_report.pdf")
+          print("PDF generated successfully.")
+          EOF
+
+      - name: Send PDF to Telegram
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_API_REPORT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_API_REPORT_CHAT_ID }}
+          REPO_NAME: ${{ github.repository }}
+        run: |
+          curl -sS -X POST "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendDocument" \
+            -F chat_id="${TELEGRAM_CHAT_ID}" \
+            -F document=@"repo_report.pdf" \
+            -F caption="Repository PDF Report: ${REPO_NAME}"
