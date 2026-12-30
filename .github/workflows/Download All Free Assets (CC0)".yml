@@ -1,0 +1,143 @@
+name: "📥 Download All Free Assets (CC0)"
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  download-assets:
+    runs-on: ubuntu-latest
+    steps:
+      - name: "1️⃣ Checkout asset branch"
+        uses: actions/checkout@v4
+        with:
+          ref: VIDEO_asset.branch_factory
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: "2️⃣ Setup Python & tools"
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: "3️⃣ Install ffmpeg, unzip, curl, wget, aria2"
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg curl wget unzip aria2 fontconfig
+
+      - name: "4️⃣ Download fonts (Google Fonts)"
+        run: |
+          mkdir -p fonts/english fonts/arabic fonts/hindi fonts/display
+          dl_font() {
+            curl -fsSL --retry 3 -o "$2" "$1" && echo "✅ $2" || echo "❌ $2"
+          }
+          # English
+          dl_font "https://raw.githubusercontent.com/google/fonts/main/ofl/poppins/Poppins-Bold.ttf" "fonts/english/Poppins-Bold.ttf"
+          dl_font "https://raw.githubusercontent.com/google/fonts/main/ofl/poppins/Poppins-Regular.ttf" "fonts/english/Poppins-Regular.ttf"
+          dl_font "https://raw.githubusercontent.com/google/fonts/main/ofl/inter/Inter-Regular.ttf" "fonts/english/Inter-Regular.ttf"
+          # Arabic
+          dl_font "https://raw.githubusercontent.com/google/fonts/main/ofl/amiri/Amiri-Bold.ttf" "fonts/arabic/Amiri-Bold.ttf"
+          dl_font "https://raw.githubusercontent.com/google/fonts/main/ofl/amiri/Amiri-Regular.ttf" "fonts/arabic/Amiri-Regular.ttf"
+          # Hindi
+          dl_font "https://raw.githubusercontent.com/google/fonts/main/ofl/hind/Hind-Bold.ttf" "fonts/hindi/Hind-Bold.ttf"
+          dl_font "https://raw.githubusercontent.com/google/fonts/main/ofl/hind/Hind-Regular.ttf" "fonts/hindi/Hind-Regular.ttf"
+          # Display / Cinematic
+          dl_font "https://raw.githubusercontent.com/google/fonts/main/ofl/bebasneue/BebasNeue-Regular.ttf" "fonts/display/BebasNeue-Regular.ttf"
+          dl_font "https://raw.githubusercontent.com/google/fonts/main/ofl/oswald/Oswald-Bold.ttf" "fonts/display/Oswald-Bold.ttf"
+
+      - name: "5️⃣ Download emojis (OpenMoji + Twemoji)"
+        run: |
+          mkdir -p emojis/openmoji_72x72 emojis/twemoji_72x72
+          echo "Downloading OpenMoji SVG color pack..."
+          curl -fsSL -o /tmp/openmoji.zip "https://github.com/hfg-gmuend/openmoji/releases/download/13.0.0/openmoji-svg-color.zip" && unzip -qo /tmp/openmoji.zip -d emojis/openmoji_72x72/ || echo "OpenMoji SVG failed"
+          echo "Downloading Twemoji..."
+          curl -fsSL -o /tmp/twemoji.tar.gz "https://github.com/twitter/twemoji/archive/v13.0.1.tar.gz" && tar -xzf /tmp/twemoji.tar.gz -C emojis/twemoji_72x72/ --strip-components=1 || echo "Twemoji failed"
+
+      - name: "6️⃣ Download SFX (sat0oshi/free-sound-effects)"
+        run: |
+          mkdir -p sfx
+          echo "Downloading 500 free sound effects..."
+          curl -fsSL -o /tmp/sfx.zip "https://github.com/sat0oshi/free-sound-effects/archive/refs/heads/main.zip" && unzip -qo /tmp/sfx.zip -d /tmp/sfx_extract && find /tmp/sfx_extract -type f \( -name "*.mp3" -o -name "*.wav" \) -exec cp -n {} sfx/ \; || echo "SFX download failed"
+          echo "SFX count: $(find sfx -type f | wc -l)"
+
+      - name: "7️⃣ Download background videos (loop)"
+        run: |
+          mkdir -p bg_videos
+          curl -fsSL -o bg_videos/ethereal_blossom.mp4 "https://github.com/X5MGC/BG/raw/main/ETHEREAL%20BLOSSOM_1_1080p_lite.mp4" || echo "BG video 1 failed"
+          echo "Background videos downloaded: $(find bg_videos -type f | wc -l)"
+
+      - name: "8️⃣ Download icons (Lucide)"
+        run: |
+          mkdir -p stickers/lucide_icons
+          curl -fsSL -o /tmp/lucide.zip "https://github.com/lucide-icons/lucide/releases/latest/download/lucide-static.zip" && unzip -qo /tmp/lucide.zip -d /tmp/lucide_extract && find /tmp/lucide_extract -name "*.svg" -exec cp -n {} stickers/lucide_icons/ \; || echo "Lucide download failed"
+          echo "Lucide icons: $(find stickers/lucide_icons -type f | wc -l)"
+
+      - name: "9️⃣ Download music (open-lofi + CC0 music)"
+        run: |
+          mkdir -p music
+          echo "Downloading open-lofi pack..."
+          curl -fsSL -o /tmp/openlofi.zip "https://github.com/btahir/open-lofi/releases/latest/download/openlofi.zip" && unzip -qo /tmp/openlofi.zip -d music/ || echo "open-lofi failed"
+          echo "Music tracks: $(find music -type f \( -name "*.mp3" -o -name "*.wav" \) | wc -l)"
+
+      - name: "🔟 Download stickers (sebi.emojis)"
+        run: |
+          mkdir -p stickers/sticker
+          curl -fsSL -o /tmp/sebi.zip "https://github.com/sebidc/sebi.emojis/archive/refs/heads/main.zip" && unzip -qo /tmp/sebi.zip -d /tmp/sebi_extract && find /tmp/sebi_extract -name "*.png" -exec cp -n {} stickers/sticker/ \; || echo "Stickers download failed"
+          echo "Stickers: $(find stickers/sticker -type f | wc -l)"
+
+      - name: "1️⃣1️⃣ Download textures & patterns (Poly Haven CC0)"
+        run: |
+          mkdir -p textures
+          curl -fsSL -o /tmp/polyhaven.zip "https://github.com/zuujis-cc0/polyhaven-textures-textiles-and-leather/archive/refs/heads/main.zip" && unzip -qo /tmp/polyhaven.zip -d /tmp/polyhaven_extract && find /tmp/polyhaven_extract -type f \( -name "*.jpg" -o -name "*.png" \) -exec cp -n {} textures/ \; || echo "Textures download failed"
+          echo "Textures: $(find textures -type f | wc -l)"
+
+      - name: "1️⃣2️⃣ Download 3D models (CC0 low-poly)"
+        run: |
+          mkdir -p 3d_models
+          curl -fsSL -o /tmp/models.zip "https://github.com/mintdotgg/free-low-poly-models/archive/refs/heads/main.zip" && unzip -qo /tmp/models.zip -d /tmp/models_extract && find /tmp/models_extract -type f \( -name "*.glb" -o -name "*.gltf" \) -exec cp -n {} 3d_models/ \; || echo "3D models download failed"
+          echo "3D models: $(find 3d_models -type f | wc -l)"
+
+      - name: "1️⃣3️⃣ Download Lottie animations (JSON)"
+        run: |
+          mkdir -p lottie
+          curl -fsSL -o /tmp/lottie.zip "https://github.com/Nexthorun/free-lottie-animations/archive/refs/heads/main.zip" && unzip -qo /tmp/lottie.zip -d /tmp/lottie_extract && find /tmp/lottie_extract -name "*.json" -exec cp -n {} lottie/ \; || echo "Lottie download failed"
+          echo "Lottie JSON: $(find lottie -type f | wc -l)"
+
+      - name: "1️⃣4️⃣ Generate manifest & update README"
+        run: |
+          python3 - <<'PY'
+          import json, pathlib
+
+          root = pathlib.Path(".")
+          manifest = {}
+
+          for folder in ["fonts", "emojis", "sfx", "bg_videos", "stickers", "music", "textures", "3d_models", "lottie"]:
+              p = root / folder
+              if p.exists():
+                  files = [str(f.relative_to(p)) for f in p.rglob("*") if f.is_file() and f.name != ".gitkeep"]
+                  manifest[folder] = {"count": len(files), "files": files[:500]}
+
+          pathlib.Path("assets_manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+          print("Manifest updated with", sum(v["count"] for v in manifest.values()), "files")
+          PY
+
+      - name: "1️⃣5️⃣ Commit & push to asset branch"
+        env:
+          TOKEN_GITHUB: ${{ secrets.TOKEN_GITHUB }}
+        run: |
+          set -euo pipefail
+          if [ -z "${TOKEN_GITHUB:-}" ]; then
+            echo "TOKEN_GITHUB missing"; exit 1
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No changes to commit"
+            exit 0
+          fi
+          git commit -m "chore(assets): auto-download all free CC0 assets (fonts, emojis, sfx, music, videos, icons, 3D, lottie, stickers)"
+          git remote set-url origin "https://x-access-token:${TOKEN_GITHUB}@github.com/${{ github.repository }}.git"
+          git push origin "HEAD:refs/heads/VIDEO_asset.branch_factory"
