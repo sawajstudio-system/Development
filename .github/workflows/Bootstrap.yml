@@ -41,6 +41,9 @@ jobs:
       TARGET_BRANCH: ${{ inputs.target_branch }}
       TELEGRAM_API_REPORT_TOKEN: ${{ secrets.TELEGRAM_API_REPORT_TOKEN }}
       TELEGRAM_API_REPORT_CHAT_ID: ${{ secrets.TELEGRAM_API_REPORT_CHAT_ID }}
+      # ── FIX: never write the literal "${{" token in a run: block ──
+      OPEN_EXPR: '${{'
+      CLOSE_EXPR: '}}'
 
     steps:
       - name: 📥 Checkout repository
@@ -56,7 +59,7 @@ jobs:
           echo "Target branch : $TARGET_BRANCH"
           echo "Overwrite     : $OVERWRITE_EXISTING"
           echo "Notify TG     : ${{ inputs.notify_telegram }}"
-          command -v git   >/dev/null || { echo "git missing"; exit 1; }
+          command -v git    >/dev/null || { echo "git missing"; exit 1; }
           command -v python3 >/dev/null || { echo "python3 missing"; exit 1; }
           git status --short
 
@@ -65,10 +68,6 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-
-          # Literal dollar sign so we can emit "${{ secrets.XXX }}" into generated files
-          # without GitHub Actions eating the expression during workflow evaluation.
-          D='$'
 
           mkdir -p Video_generator/modules Video_generator/pipelines .github/workflows
 
@@ -81,7 +80,6 @@ jobs:
             if [ -f "$target" ] && [ "${OVERWRITE_EXISTING}" != "true" ]; then
               echo "⏭️  Skipping existing: $target"
               SKIPPED=$((SKIPPED + 1))
-              # drain stdin from heredoc
               cat >/dev/null
               return 0
             fi
@@ -176,7 +174,6 @@ jobs:
           edge-tts>=6.1.0
           EOF
 
-          # ==================== __init__.py markers ====================
           : > Video_generator/modules/__init__.py
           : > Video_generator/pipelines/__init__.py
 
@@ -388,9 +385,7 @@ jobs:
           EOF
 
           # ==================== workflow generator ====================
-          # NOTE: ${D}{{ ... }} pattern is used so GitHub Actions does NOT
-          # substitute these expressions at bootstrap time; bash expands ${D}
-          # to '$' and writes literal "${{ ... }}" into the generated workflow.
+          # Use ${OPEN_EXPR} / ${CLOSE_EXPR} env vars instead of literal "${{".
           write_video_wf() {
             local path="$1" title="$2" kind="$3" secret_name="$4"
             cat > "$path" <<WFEOF
@@ -408,7 +403,7 @@ jobs:
             contents: read
 
           concurrency:
-            group: sawajstudio-${kind}-video-\${{ github.ref_name }}
+            group: sawajstudio-${kind}-video-\${OPEN_EXPR} github.ref_name \${CLOSE_EXPR}
             cancel-in-progress: false
 
           jobs:
@@ -416,13 +411,13 @@ jobs:
               runs-on: ubuntu-latest
               timeout-minutes: 45
               env:
-                GDRIVE_CLIENT_ID: ${D}{{ secrets.GDRIVE_CLIENT_ID }}
-                GDRIVE_CLIENT_SECRET: ${D}{{ secrets.GDRIVE_CLIENT_SECRET }}
-                GDRIVE_REFRESH_TOKEN: ${D}{{ secrets.GDRIVE_REFRESH_TOKEN }}
-                GDRIVE_FOLDER_ID: ${D}{{ secrets.${secret_name} }}
-                TELEGRAM_API_REPORT_TOKEN: ${D}{{ secrets.TELEGRAM_API_REPORT_TOKEN }}
-                TELEGRAM_API_REPORT_CHAT_ID: ${D}{{ secrets.TELEGRAM_API_REPORT_CHAT_ID }}
-                VIDEO_LANG: ${D}{{ inputs.language }}
+                GDRIVE_CLIENT_ID: \${OPEN_EXPR} secrets.GDRIVE_CLIENT_ID \${CLOSE_EXPR}
+                GDRIVE_CLIENT_SECRET: \${OPEN_EXPR} secrets.GDRIVE_CLIENT_SECRET \${CLOSE_EXPR}
+                GDRIVE_REFRESH_TOKEN: \${OPEN_EXPR} secrets.GDRIVE_REFRESH_TOKEN \${CLOSE_EXPR}
+                GDRIVE_FOLDER_ID: \${OPEN_EXPR} secrets.${secret_name} \${CLOSE_EXPR}
+                TELEGRAM_API_REPORT_TOKEN: \${OPEN_EXPR} secrets.TELEGRAM_API_REPORT_TOKEN \${CLOSE_EXPR}
+                TELEGRAM_API_REPORT_CHAT_ID: \${OPEN_EXPR} secrets.TELEGRAM_API_REPORT_CHAT_ID \${CLOSE_EXPR}
+                VIDEO_LANG: \${OPEN_EXPR} inputs.language \${CLOSE_EXPR}
               steps:
                 - name: 📥 Checkout
                   uses: actions/checkout@v4
@@ -449,7 +444,7 @@ jobs:
                   if: always()
                   uses: actions/upload-artifact@v4
                   with:
-                    name: sawajstudio-${kind}-video-${D}{{ github.run_id }}
+                    name: sawajstudio-${kind}-video-\${OPEN_EXPR} github.run_id \${CLOSE_EXPR}
                     path: /tmp/sawaj_out/${kind}/*.mp4
                     if-no-files-found: warn
                     retention-days: 14
@@ -463,11 +458,9 @@ jobs:
           write_video_wf ".github/workflows/Short video.yml" "Short Hadees Video" "short" "FINAL_VIDEOS_GDRIVE_F_SHORT_VIDEOS_ID"
           write_video_wf ".github/workflows/Story video.yml" "Story Hadees Video" "story" "FINAL_VIDEOS_GDRIVE_F_STORY_VIDEOS_ID"
 
-          # Export counts for downstream steps
           echo "created=${CREATED}" >> "$GITHUB_OUTPUT"
           echo "skipped=${SKIPPED}" >> "$GITHUB_OUTPUT"
 
-          # Job summary
           {
             echo "## 📦 Bootstrap Summary"
             echo ""
@@ -507,13 +500,13 @@ jobs:
               sys.exit(1)
           PY
 
-          echo "🔎 Sanity check: generated workflows must contain literal \${{ secrets.* }}"
+          echo "🔎 Sanity check: generated workflows must NOT contain literal \${{"
           for f in .github/workflows/Long\ video.yml .github/workflows/Short\ video.yml .github/workflows/Story\ video.yml; do
-            if grep -q '\${{ secrets\.' "$f"; then
-              echo "✅ $f contains \${{ secrets.* }}"
-            else
-              echo "❌ $f MISSING literal \${{ secrets.* }} — escaping bug!"
+            if grep -q '\${{' "$f"; then
+              echo "❌ $f contains literal \${{ — escaping bug!"
               exit 1
+            else
+              echo "✅ $f is clean"
             fi
           done
 
