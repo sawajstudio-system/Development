@@ -1,37 +1,13 @@
-name: "📲 Telegram Full Report Sender"
+name: "📲Telegram Full Report Sender"
 
 on:
   workflow_dispatch:
     inputs:
-      report_text:
-        description: "Direct report text (kitna bhi bada ho)"
-        required: false
-        default: ""
+      branch:
+        description: "Branch name to clone & inspect (e.g. main, intro)"
+        required: true
+        default: "intro"
         type: string
-      report_file:
-        description: "Optional repo file path (e.g. repo_full_dump.txt or asset/assets_manifest.json)"
-        required: false
-        default: ""
-        type: string
-      parse_mode:
-        description: "Formatting mode"
-        required: false
-        default: "Plain"
-        type: choice
-        options:
-          - "Plain"
-          - "Markdown"
-          - "HTML"
-      attach_txt_file:
-        description: "Full report ki ek .txt file bhi attach karein?"
-        required: false
-        default: "true"
-        type: choice
-        options:
-          - "true"
-          - "false"
-  repository_dispatch:
-    types: [telegram-report]
 
 concurrency:
   group: telegram-full-report-${{ github.run_id }}
@@ -47,18 +23,23 @@ jobs:
     env:
       TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_API_REPORT_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_API_REPORT_CHAT_ID }}
-      INPUT_TEXT: ${{ github.event.inputs.report_text || github.event.client_payload.report || github.event.client_payload.message || '' }}
-      REPORT_FILE: ${{ github.event.inputs.report_file || github.event.client_payload.report_file || '' }}
-      PARSE_MODE: ${{ github.event.inputs.parse_mode || github.event.client_payload.parse_mode || 'Plain' }}
-      ATTACH_TXT: ${{ github.event.inputs.attach_txt_file || 'true' }}
+      TARGET_BRANCH: ${{ inputs.branch }}
+      GDRIVE_CLIENT_ID: ${{ secrets.GDRIVE_CLIENT_ID }}
+      GDRIVE_CLIENT_SECRET: ${{ secrets.GDRIVE_CLIENT_SECRET }}
+      GDRIVE_REFRESH_TOKEN: ${{ secrets.GDRIVE_REFRESH_TOKEN }}
+      GDRIVE_FOLDER_ID: ${{ secrets.VIDEO_RENDER_GDRIVE_F_INTRO_VIDEOS_ID }}
       REPO_NAME: ${{ github.repository }}
-      REF_NAME: ${{ github.ref_name }}
       ACTOR: ${{ github.actor }}
       RUN_ID: ${{ github.run_id }}
+      RUN_NUMBER: ${{ github.run_number }}
 
     steps:
-      - name: Checkout repository (for report_file if provided)
+      - name: Clone requested branch
         uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.branch }}
+          fetch-depth: 1
+          persist-credentials: false
 
       - name: Validate Telegram secrets
         shell: bash
@@ -69,43 +50,129 @@ jobs:
             exit 1
           fi
 
-      - name: Collect full report & send all chunks + optional .txt
+      - name: Build full branch report, send to Telegram + optional Drive backup
         shell: bash
         run: |
           set -euo pipefail
 
           python3 - <<'PY'
-          import os, pathlib, sys, time, urllib.request, urllib.parse, json, uuid
+          import json
+          import os
+          import pathlib
+          import sys
+          import time
+          import urllib.error
+          import urllib.parse
+          import urllib.request
+          import uuid
 
-          token = os.environ["TELEGRAM_TOKEN"]
-          chat_id = os.environ["TELEGRAM_CHAT_ID"]
-          inline_text = os.environ.get("INPUT_TEXT", "")
-          report_file = os.environ.get("REPORT_FILE", "").strip()
-          parse_mode = os.environ.get("PARSE_MODE", "Plain")
-          attach_txt = os.environ.get("ATTACH_TXT", "true").lower() == "true"
+          token = os.environ["TELEGRAM_TOKEN"].strip()
+          chat_id = os.environ["TELEGRAM_CHAT_ID"].strip()
+          branch = os.environ.get("TARGET_BRANCH", "").strip() or "main"
           repo = os.environ.get("REPO_NAME", "")
-          ref = os.environ.get("REF_NAME", "")
           actor = os.environ.get("ACTOR", "")
           run_id = os.environ.get("RUN_ID", "")
+          run_number = os.environ.get("RUN_NUMBER", "")
 
-          parts = []
-          if inline_text:
-              parts.append(inline_text)
-          if report_file:
-              p = pathlib.Path(report_file)
-              if not p.exists():
-                  print(f"❌ Report file not found: {report_file}", file=sys.stderr)
-                  sys.exit(1)
-              parts.append(p.read_text(encoding="utf-8", errors="replace"))
+          root = pathlib.Path(".")
+          skip_dirs = {".git", ".github", "__pycache__", ".pytest_cache", "node_modules", ".venv", "venv"}
+          binary_exts = {
+              ".png", ".jpg", ".jpeg", ".gif", ".webp", ".mp4", ".mov", ".avi", ".mkv",
+              ".mp3", ".wav", ".ogg", ".zip", ".tar", ".gz", ".7z", ".glb", ".gltf",
+              ".ttf", ".otf", ".woff", ".woff2", ".pdf", ".exe", ".dll", ".so", ".dylib"
+          }
 
-          full_report = "\n\n---\n\n".join(parts).strip()
-          if not full_report:
-              full_report = f"✅ Sawajstudio empty report trigger | Repo: {repo} ({ref}) | Actor: {actor} | Run: {run_id}"
+          files = []
+          for p in sorted(root.rglob("*")):
+              if not p.is_file():
+                  continue
+              if any(part in skip_dirs for part in p.parts):
+                  continue
+              files.append(p)
 
-          header = f"📋 Sawajstudio Full Report | {repo} ({ref}) | Run #{run_id} | By: {actor}\n\n"
-          payload_text = header + full_report
+          tree_lines = []
+          code_sections = []
+          total_bytes = 0
+          max_file_chars = 12000
+          max_total_chars = 220000
 
-          # Telegram sendMessage hard limit is 4096 chars; keep safety margin at 3900
+          for p in files:
+              rel = p.as_posix()
+              size = p.stat().st_size
+              total_bytes += size
+              tree_lines.append(f"- {rel} ({size} bytes)")
+
+              if len("".join(code_sections)) >= max_total_chars:
+                  continue
+
+              if p.suffix.lower() in binary_exts:
+                  code_sections.append(f"=== FILE: {rel} [BINARY {size} bytes] ===\n")
+                  continue
+
+              try:
+                  raw = p.read_text(encoding="utf-8", errors="replace")
+              except Exception as exc:
+                  code_sections.append(f"=== FILE: {rel} [READ ERROR: {exc}] ===\n")
+                  continue
+
+              truncated = ""
+              if len(raw) > max_file_chars:
+                  raw = raw[:max_file_chars]
+                  truncated = f"\n... [TRUNCATED at {max_file_chars} chars]"
+
+              code_sections.append(
+                  f"=== FILE: {rel} ({size} bytes) ===\n{raw}{truncated}\n"
+              )
+
+          header = (
+              f"📋 Sawajstudio Branch Dump\n"
+              f"Repo: {repo}\n"
+              f"Branch: {branch}\n"
+              f"Run: #{run_number} (id={run_id}) | By: {actor}\n"
+              f"Files: {len(files)} | Total Size: {total_bytes} bytes\n"
+          )
+
+          tree_block = "\nFOLDER & FILE TREE:\n" + ("\n".join(tree_lines) if tree_lines else "(empty)")
+          code_block = "\n\nCODE & CONTENTS:\n" + ("\n".join(code_sections) if code_sections else "(no files)")
+          payload_text = header + tree_block + code_block
+
+          api_base = f"https://api.telegram.org/bot{token}"
+
+          def telegram_request(method, fields=None, multipart_body=None, boundary=None, timeout=90):
+              last_err = None
+              for attempt in range(1, 5):
+                  try:
+                      if multipart_body is not None:
+                          req = urllib.request.Request(
+                              f"{api_base}/{method}",
+                              data=multipart_body,
+                              headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
+                          )
+                      else:
+                          data = urllib.parse.urlencode(fields or {}).encode("utf-8")
+                          req = urllib.request.Request(f"{api_base}/{method}", data=data)
+
+                      with urllib.request.urlopen(req, timeout=timeout) as resp:
+                          res = json.loads(resp.read().decode("utf-8"))
+                          if not res.get("ok"):
+                              raise RuntimeError(f"Telegram API error: {res}")
+                          return res
+                  except urllib.error.HTTPError as exc:
+                      body = exc.read().decode("utf-8", errors="replace")
+                      last_err = RuntimeError(f"HTTP {exc.code}: {body[:300]}")
+                      if exc.code == 429:
+                          time.sleep(3 * attempt)
+                          continue
+                      if exc.code >= 500:
+                          time.sleep(2 * attempt)
+                          continue
+                      raise last_err
+                  except Exception as exc:
+                      last_err = exc
+                      time.sleep(2 * attempt)
+              raise RuntimeError(f"Telegram failed after retries: {last_err}")
+
+          # Split into safe <= 3900 char chunks
           limit = 3900
           chunks = []
           buf = payload_text
@@ -119,59 +186,79 @@ jobs:
               chunks.append(buf[:cut])
               buf = buf[cut:].lstrip("\n")
 
-          api_base = f"https://api.telegram.org/bot{token}"
-
-          def post_form(method, fields):
-              data = urllib.parse.urlencode(fields).encode("utf-8")
-              req = urllib.request.Request(f"{api_base}/{method}", data=data)
-              with urllib.request.urlopen(req, timeout=60) as resp:
-                  res = json.loads(resp.read().decode("utf-8"))
-                  if not res.get("ok"):
-                      raise RuntimeError(f"Telegram API error: {res}")
-
           total = len(chunks)
           for idx, chunk in enumerate(chunks, 1):
               prefix = f"[{idx}/{total}] " if total > 1 else ""
-              fields = {
-                  "chat_id": chat_id,
-                  "text": prefix + chunk,
-                  "disable_web_page_preview": "true",
-              }
-              if parse_mode in ("Markdown", "HTML"):
-                  fields["parse_mode"] = parse_mode
-              try:
-                  post_form("sendMessage", fields)
-              except Exception:
-                  # Fallback to plain text if Markdown/HTML entity parsing fails on huge reports
-                  fields.pop("parse_mode", None)
-                  post_form("sendMessage", fields)
+              telegram_request(
+                  "sendMessage",
+                  fields={
+                      "chat_id": chat_id,
+                      "text": prefix + chunk,
+                      "disable_web_page_preview": "true",
+                  },
+              )
               if total > 1:
                   time.sleep(0.35)
 
-          if attach_txt:
-              out_txt = pathlib.Path(f"/tmp/sawajstudio_report_{run_id}.txt")
-              out_txt.write_text(payload_text, encoding="utf-8")
-              boundary = f"----SawajBoundary{uuid.uuid4().hex}"
-              file_bytes = out_txt.read_bytes()
-              body = (
-                  f"--{boundary}\r\n"
-                  f'Content-Disposition: form-data; name="chat_id"\r\n\r\n{chat_id}\r\n'
-                  f"--{boundary}\r\n"
-                  f'Content-Disposition: form-data; name="caption"\r\n\r\nFull report backup ({len(payload_text)} chars)\r\n'
-                  f"--{boundary}\r\n"
-                  f'Content-Disposition: form-data; name="document"; filename="{out_txt.name}"\r\n'
-                  f"Content-Type: text/plain; charset=utf-8\r\n\r\n"
-              ).encode("utf-8") + file_bytes + f"\r\n--{boundary}--\r\n".encode("utf-8")
+          # Attach full .txt report
+          safe_branch = "".join(c if c.isalnum() or c in "-_." else "_" for c in branch)
+          out_txt = pathlib.Path(f"/tmp/report_{safe_branch}_run{run_id}.txt")
+          out_txt.write_text(payload_text, encoding="utf-8")
+          file_bytes = out_txt.read_bytes()
 
-              req = urllib.request.Request(
-                  f"{api_base}/sendDocument",
-                  data=body,
-                  headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
-              )
-              with urllib.request.urlopen(req, timeout=120) as resp:
-                  res = json.loads(resp.read().decode("utf-8"))
-                  if not res.get("ok"):
-                      raise RuntimeError(f"Telegram sendDocument error: {res}")
+          boundary = f"----SawajBoundary{uuid.uuid4().hex}"
+          multipart_body = (
+              f"--{boundary}\r\n"
+              f'Content-Disposition: form-data; name="chat_id"\r\n\r\n{chat_id}\r\n'
+              f"--{boundary}\r\n"
+              f'Content-Disposition: form-data; name="caption"\r\n\r\n'
+              f"Branch dump: {branch} ({len(files)} files, {len(payload_text)} chars)\r\n"
+              f"--{boundary}\r\n"
+              f'Content-Disposition: form-data; name="document"; filename="{out_txt.name}"\r\n'
+              f"Content-Type: text/plain; charset=utf-8\r\n\r\n"
+          ).encode("utf-8") + file_bytes + f"\r\n--{boundary}--\r\n".encode("utf-8")
 
-          print(f"✅ Sent {total} message chunk(s); attach_txt={attach_txt}; total_chars={len(payload_text)}")
+          telegram_request("sendDocument", multipart_body=multipart_body, boundary=boundary, timeout=180)
+
+          # Optional Google Drive backup if all secrets exist
+          cid = os.environ.get("GDRIVE_CLIENT_ID", "").strip()
+          csec = os.environ.get("GDRIVE_CLIENT_SECRET", "").strip()
+          rtok = os.environ.get("GDRIVE_REFRESH_TOKEN", "").strip()
+          fid = os.environ.get("GDRIVE_FOLDER_ID", "").strip()
+          if cid and csec and rtok and fid:
+              try:
+                  tok_data = urllib.parse.urlencode({
+                      "client_id": cid,
+                      "client_secret": csec,
+                      "refresh_token": rtok,
+                      "grant_type": "refresh_token",
+                  }).encode("utf-8")
+                  tok_req = urllib.request.Request("https://oauth2.googleapis.com/token", data=tok_data)
+                  with urllib.request.urlopen(tok_req, timeout=30) as resp:
+                      access_token = json.loads(resp.read().decode("utf-8"))["access_token"]
+
+                  meta = json.dumps({"name": out_txt.name, "parents": [fid]}).encode("utf-8")
+                  gb = f"----GDriveBoundary{uuid.uuid4().hex}"
+                  gbody = (
+                      f"--{gb}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n".encode("utf-8")
+                      + meta
+                      + f"\r\n--{gb}\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n".encode("utf-8")
+                      + file_bytes
+                      + f"\r\n--{gb}--\r\n".encode("utf-8")
+                  )
+                  greq = urllib.request.Request(
+                      "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true",
+                      data=gbody,
+                      headers={
+                          "Authorization": f"Bearer {access_token}",
+                          "Content-Type": f"multipart/related; boundary={gb}",
+                      },
+                  )
+                  with urllib.request.urlopen(greq, timeout=180) as resp:
+                      gres = json.loads(resp.read().decode("utf-8"))
+                      print(f"GDRIVE_BACKUP_OK id={gres.get('id')}")
+              except Exception as exc:
+                  print(f"GDRIVE_BACKUP_SKIPPED: {exc}")
+
+          print(f"✅ Branch={branch} | Chunks={total} | Files={len(files)} | Chars={len(payload_text)}")
           PY
