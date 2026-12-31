@@ -1,291 +1,512 @@
-name: "📥 Download ALL Free Assets (CC0) -> asset/ [DEV ONLY]"
+name: "📥 Download ALL Free Assets (CC0) → development"
 
 on:
   workflow_dispatch:
     inputs:
-      mode:
-        description: "Download scope"
-        required: true
-        default: "all"
-        type: choice
-        options:
-          - "all"
-          - "core"
-          - "audio_video"
-          - "graphics_3d"
-      force_refresh:
-        description: "Re-download even if file already exists in asset/"
-        required: false
-        default: "false"
-        type: choice
-        options:
-          - "false"
-          - "true"
-      upload_artifact_bundle:
-        description: "Also upload zipped asset/ bundle as GitHub Artifact"
+      overwrite_existing:
+        description: "Existing files overwrite karein?"
         required: false
         default: "true"
         type: choice
         options:
           - "true"
           - "false"
-
-concurrency:
-  group: asset-all-dev-${{ github.ref }}
-  cancel-in-progress: true
+      notify_telegram:
+        description: "Telegram notification bhejein?"
+        required: false
+        default: "false"
+        type: choice
+        options:
+          - "true"
+          - "false"
 
 permissions:
   contents: write
 
+concurrency:
+  group: download-all-assets-development
+  cancel-in-progress: false
+
 jobs:
-  download-all-assets:
+  download-assets:
+    # 🔒 HARD LOCK: only runs when dispatched FROM 'development' branch.
+    # Any other branch (main, feature, etc.) → job is skipped silently.
     if: github.ref == 'refs/heads/development'
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    env:
+      TARGET_BRANCH: development
+      OVERWRITE_EXISTING: ${{ inputs.overwrite_existing }}
+      TELEGRAM_API_REPORT_TOKEN: ${{ secrets.TELEGRAM_API_REPORT_TOKEN }}
+      TELEGRAM_API_REPORT_CHAT_ID: ${{ secrets.TELEGRAM_API_REPORT_CHAT_ID }}
 
     steps:
-      - name: "0️⃣ Enforce development branch only"
+      - name: "0️⃣ Branch guard (defense-in-depth)"
         run: |
           set -euo pipefail
           if [ "${GITHUB_REF}" != "refs/heads/development" ]; then
-            echo "❌ Blocked: Allowed ONLY on 'development' branch."
+            echo "❌ Blocked: workflow allowed ONLY on 'development' branch."
+            echo "   Current ref: ${GITHUB_REF}"
             exit 1
           fi
+          echo "✅ Branch guard passed: development"
 
       - name: "1️⃣ Checkout development branch"
         uses: actions/checkout@v4
         with:
           ref: development
           fetch-depth: 0
-          persist-credentials: false
+          # Fallback to default GITHUB_TOKEN if custom PAT is missing
+          token: ${{ secrets.TOKEN_GITHUB || github.token }}
+          persist-credentials: true
 
-      - name: "2️⃣ Setup Python & system tools"
+      - name: "1.5️⃣ Verify checked-out ref"
+        run: |
+          set -euo pipefail
+          git fetch origin development --depth=1 || true
+          echo "HEAD        : $(git rev-parse --short HEAD)"
+          echo "origin/dev  : $(git rev-parse --short origin/development 2>/dev/null || echo 'n/a')"
+          git status --short || true
+
+      - name: "2️⃣ Setup Python"
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-          cache: "pip"
 
-      - name: "3️⃣ Install ffmpeg, aria2, unzip, p7zip, jq"
+      - name: "3️⃣ Install tools"
         run: |
           set -euo pipefail
           sudo apt-get update -qq
-          sudo apt-get install -y -qq ffmpeg curl wget unzip p7zip-full tar aria2 fontconfig jq git-lfs
+          sudo apt-get install -y -qq ffmpeg curl wget unzip p7zip-full tar aria2 fontconfig jq
 
-      - name: "3.5️⃣ Restore asset/ cache"
-        uses: actions/cache@v4
-        with:
-          path: asset
-          key: asset-all-dev-${{ inputs.mode }}-${{ github.sha }}-${{ inputs.force_refresh }}
-          restore-keys: |
-            asset-all-dev-
-
-      - name: "4️⃣ Prepare asset/ directory tree"
+      - name: "4️⃣ Prepare directory tree"
         run: |
           set -euo pipefail
           mkdir -p \
-            asset/fonts/english asset/fonts/arabic asset/fonts/hindi asset/fonts/display asset/fonts/mono \
-            asset/emojis/openmoji asset/emojis/twemoji asset/emojis/noto \
-            asset/sfx asset/music asset/bg_videos \
-            asset/stickers/lucide asset/stickers/sticker asset/stickers/svg_packs \
-            asset/textures asset/3d_models asset/lottie asset/luts asset/_tmp
+            fonts/english fonts/arabic fonts/hindi fonts/display fonts/mono \
+            emojis/openmoji emojis/twemoji \
+            sfx music bg_videos \
+            stickers/lucide stickers/feather stickers/heroicons stickers/tabler stickers/sticker \
+            textures 3d_models lottie luts _tmp
 
-      - name: "5️⃣ Download Fonts (Google + Nerd/Mono + CC0)"
-        if: inputs.mode == 'all' || inputs.mode == 'core' || inputs.mode == 'graphics_3d'
+      - name: "5️⃣ Download fonts (Google Fonts, OFL/Apache)"
         run: |
           set -euo pipefail
           dl_file() {
             local url="$1" out="$2"
-            if [ -s "$out" ] && [ "${{ inputs.force_refresh }}" != "true" ]; then
-              return 0
+            if [ -s "$out" ] && [ "${OVERWRITE_EXISTING}" != "true" ]; then
+              echo "⏭️  Skip (exists): $out"; return 0
             fi
             mkdir -p "$(dirname "$out")"
-            if curl -fsSL --retry 4 --retry-delay 2 --max-time 90 -o "$out.tmp" "$url" && [ -s "$out.tmp" ]; then
+            if curl -fsSL --retry 4 --retry-delay 2 --max-time 120 -o "$out.tmp" "$url" && [ -s "$out.tmp" ]; then
               mv "$out.tmp" "$out"
               echo "✅ $out"
             else
               rm -f "$out.tmp"
-              echo "⚠️ Skip/Fail: $url"
+              echo "⚠️  Fail: $url"
             fi
           }
 
-          # English
-          dl_file "https://raw.githubusercontent.com/google/fonts/main/ofl/poppins/Poppins-Bold.ttf" "asset/fonts/english/Poppins-Bold.ttf"
-          dl_file "https://raw.githubusercontent.com/google/fonts/main/ofl/poppins/Poppins-Regular.ttf" "asset/fonts/english/Poppins-Regular.ttf"
-          dl_file "https://raw.githubusercontent.com/google/fonts/main/ofl/inter/Inter%5Bopsz%2Cwght%5D.ttf" "asset/fonts/english/Inter-Variable.ttf"
-          dl_file "https://raw.githubusercontent.com/google/fonts/main/ofl/montserrat/Montserrat%5Bwght%5D.ttf" "asset/fonts/english/Montserrat-Variable.ttf"
-          # Arabic
-          dl_file "https://raw.githubusercontent.com/google/fonts/main/ofl/amiri/Amiri-Bold.ttf" "asset/fonts/arabic/Amiri-Bold.ttf"
-          dl_file "https://raw.githubusercontent.com/google/fonts/main/ofl/amiri/Amiri-Regular.ttf" "asset/fonts/arabic/Amiri-Regular.ttf"
-          dl_file "https://raw.githubusercontent.com/google/fonts/main/ofl/cairo/Cairo%5Bwght%5D.ttf" "asset/fonts/arabic/Cairo-Variable.ttf"
-          # Hindi / Devanagari
-          dl_file "https://raw.githubusercontent.com/google/fonts/main/ofl/hind/Hind-Bold.ttf" "asset/fonts/hindi/Hind-Bold.ttf"
-          dl_file "https://raw.githubusercontent.com/google/fonts/main/ofl/hind/Hind-Regular.ttf" "asset/fonts/hindi/Hind-Regular.ttf"
-          dl_file "https://raw.githubusercontent.com/google/fonts/main/ofl/notoSansDevanagari/NotoSansDevanagari%5Bwght%5D.ttf" "asset/fonts/hindi/NotoSansDevanagari-Variable.ttf"
-          # Display / Cinematic
-          dl_file "https://raw.githubusercontent.com/google/fonts/main/ofl/bebasneue/BebasNeue-Regular.ttf" "asset/fonts/display/BebasNeue-Regular.ttf"
-          dl_file "https://raw.githubusercontent.com/google/fonts/main/ofl/oswald/Oswald%5Bwght%5D.ttf" "asset/fonts/display/Oswald-Variable.ttf"
-          # Mono / Code
-          dl_file "https://raw.githubusercontent.com/google/fonts/main/ofl/jetbrainsmono/JetBrainsMono%5Bwght%5D.ttf" "asset/fonts/mono/JetBrainsMono-Variable.ttf"
+          GF="https://raw.githubusercontent.com/google/fonts/main"
 
-      - name: "6️⃣ Download Emojis (OpenMoji + Twemoji + Noto)"
-        if: inputs.mode == 'all' || inputs.mode == 'graphics_3d'
+          # English
+          dl_file "$GF/ofl/poppins/Poppins-Bold.ttf"                          "fonts/english/Poppins-Bold.ttf"
+          dl_file "$GF/ofl/poppins/Poppins-Regular.ttf"                       "fonts/english/Poppins-Regular.ttf"
+          dl_file "$GF/ofl/poppins/Poppins-SemiBold.ttf"                      "fonts/english/Poppins-SemiBold.ttf"
+          dl_file "$GF/ofl/inter/Inter%5Bopsz%2Cwght%5D.ttf"                  "fonts/english/Inter-Variable.ttf"
+          dl_file "$GF/ofl/montserrat/Montserrat%5Bwght%5D.ttf"               "fonts/english/Montserrat-Variable.ttf"
+          dl_file "$GF/ofl/roboto/Roboto%5Bwdth%2Cwght%5D.ttf"                "fonts/english/Roboto-Variable.ttf"
+          dl_file "$GF/ofl/lato/Lato-Bold.ttf"                                "fonts/english/Lato-Bold.ttf"
+          dl_file "$GF/ofl/lato/Lato-Regular.ttf"                             "fonts/english/Lato-Regular.ttf"
+
+          # Arabic
+          dl_file "$GF/ofl/amiri/Amiri-Bold.ttf"                              "fonts/arabic/Amiri-Bold.ttf"
+          dl_file "$GF/ofl/amiri/Amiri-Regular.ttf"                           "fonts/arabic/Amiri-Regular.ttf"
+          dl_file "$GF/ofl/cairo/Cairo%5Bslnt%2Cwght%5D.ttf"                  "fonts/arabic/Cairo-Variable.ttf"
+          dl_file "$GF/ofl/notosansarabic/NotoSansArabic%5Bwdth%2Cwght%5D.ttf" "fonts/arabic/NotoSansArabic-Variable.ttf"
+
+          # Hindi / Devanagari
+          dl_file "$GF/ofl/hind/Hind-Bold.ttf"                                "fonts/hindi/Hind-Bold.ttf"
+          dl_file "$GF/ofl/hind/Hind-Regular.ttf"                             "fonts/hindi/Hind-Regular.ttf"
+          dl_file "$GF/ofl/notosansdevanagari/NotoSansDevanagari%5Bwdth%2Cwght%5D.ttf" "fonts/hindi/NotoSansDevanagari-Variable.ttf"
+
+          # Display / Cinematic
+          dl_file "$GF/ofl/bebasneue/BebasNeue-Regular.ttf"                   "fonts/display/BebasNeue-Regular.ttf"
+          dl_file "$GF/ofl/oswald/Oswald%5Bwght%5D.ttf"                       "fonts/display/Oswald-Variable.ttf"
+          dl_file "$GF/ofl/anton/Anton-Regular.ttf"                           "fonts/display/Anton-Regular.ttf"
+
+          # Mono
+          dl_file "$GF/ofl/jetbrainsmono/JetBrainsMono%5Bwght%5D.ttf"         "fonts/mono/JetBrainsMono-Variable.ttf"
+          dl_file "$GF/ofl/firacode/FiraCode%5Bwght%5D.ttf"                   "fonts/mono/FiraCode-Variable.ttf"
+
+          echo "Fonts total: $(find fonts -type f | wc -l)"
+
+      - name: "6️⃣ Download emojis (OpenMoji + Twemoji)"
         run: |
           set -euo pipefail
           fetch_archive() {
-            local name="$1" url="$2" dest="$3" ext="$4"
-            local tmp="asset/_tmp/${name}.${ext}"
-            if [ "${{ inputs.force_refresh }}" != "true" ] && [ "$(find "$dest" -type f 2>/dev/null | wc -l)" -gt 20 ]; then
-              echo "⏭️ Already populated: $dest"
-              return 0
+            local name="$1" url="$2" dest="$3" ext="$4" regex="$5"
+            if [ "$(find "$dest" -type f 2>/dev/null | wc -l)" -gt 50 ]; then
+              echo "⏭️  Skip (populated): $dest"; return 0
             fi
-            aria2c -x 4 -s 4 --allow-overwrite=true -d asset/_tmp -o "${name}.${ext}" "$url" || curl -fsSL --retry 3 -o "$tmp" "$url" || true
-            if [ -s "$tmp" ]; then
-              case "$ext" in
-                zip) unzip -qo "$tmp" -d "$dest/" || true ;;
-                tar.gz) tar -xzf "$tmp" -C "$dest/" --strip-components=1 || true ;;
-              esac
+            local tmp="_tmp/${name}.${ext}"
+            if ! [ -s "$tmp" ] || [ "${OVERWRITE_EXISTING}" = "true" ]; then
+              if ! aria2c -x 4 -s 4 --allow-overwrite=true -d _tmp -o "${name}.${ext}" "$url" 2>/dev/null; then
+                curl -fsSL --retry 3 --max-time 300 -o "$tmp" "$url" || { echo "⚠️  Fail: $url"; return 0; }
+              fi
+            fi
+            [ -s "$tmp" ] || { echo "⚠️  Empty archive: $tmp"; return 0; }
+            local extract="_tmp/${name}_x"
+            rm -rf "$extract"; mkdir -p "$extract"
+            case "$ext" in
+              zip)    unzip -qo "$tmp" -d "$extract" ;;
+              tar.gz) tar -xzf "$tmp" -C "$extract" --strip-components=1 ;;
+            esac
+            find "$extract" -type f | grep -iE "$regex" | while IFS= read -r f; do
+              cp -n "$f" "$dest/" 2>/dev/null || true
+            done
+            echo "✅ $name → $dest ($(find "$dest" -type f | wc -l) files)"
+          }
+
+          fetch_archive "openmoji" "https://github.com/hfg-gmuend/openmoji/releases/download/13.0.0/openmoji-svg-color.zip" "emojis/openmoji" "zip"    '\.svg$'
+          fetch_archive "twemoji"  "https://github.com/twitter/twemoji/archive/v13.0.1.tar.gz"                              "emojis/twemoji"  "tar.gz" '\.svg$'
+
+          echo "Emojis total: $(find emojis -type f | wc -l)"
+
+      - name: "7️⃣ Download SFX"
+        run: |
+          set -euo pipefail
+          fetch_archive() {
+            local name="$1" url="$2" dest="$3" ext="$4" regex="$5"
+            if [ "$(find "$dest" -type f 2>/dev/null | wc -l)" -gt 30 ]; then
+              echo "⏭️  Skip (populated): $dest"; return 0
+            fi
+            local tmp="_tmp/${name}.${ext}"
+            if ! [ -s "$tmp" ] || [ "${OVERWRITE_EXISTING}" = "true" ]; then
+              if ! aria2c -x 4 -s 4 --allow-overwrite=true -d _tmp -o "${name}.${ext}" "$url" 2>/dev/null; then
+                curl -fsSL --retry 3 --max-time 300 -o "$tmp" "$url" || { echo "⚠️  Fail: $url"; return 0; }
+              fi
+            fi
+            [ -s "$tmp" ] || { echo "⚠️  Empty: $tmp"; return 0; }
+            local extract="_tmp/${name}_x"
+            rm -rf "$extract"; mkdir -p "$extract"
+            unzip -qo "$tmp" -d "$extract"
+            find "$extract" -type f | grep -iE "$regex" | while IFS= read -r f; do
+              cp -n "$f" "$dest/" 2>/dev/null || true
+            done
+            echo "✅ $name → $dest ($(find "$dest" -type f | wc -l) files)"
+          }
+
+          fetch_archive "sfx_sat0oshi" "https://github.com/sat0oshi/free-sound-effects/archive/refs/heads/main.zip" "sfx" "zip" '\.(mp3|wav|ogg|flac)$'
+          fetch_archive "sfx_soundkit" "https://github.com/soundza/soundkit/archive/refs/heads/main.zip"             "sfx" "zip" '\.(mp3|wav|ogg)$'
+
+          echo "SFX total: $(find sfx -type f | wc -l)"
+
+      - name: "8️⃣ Download music"
+        run: |
+          set -euo pipefail
+          fetch_archive() {
+            local name="$1" url="$2" dest="$3" regex="$4"
+            if [ "$(find "$dest" -type f 2>/dev/null | wc -l)" -gt 5 ]; then
+              echo "⏭️  Skip (populated): $dest"; return 0
+            fi
+            local tmp="_tmp/${name}.zip"
+            if ! [ -s "$tmp" ] || [ "${OVERWRITE_EXISTING}" = "true" ]; then
+              if ! aria2c -x 4 -s 4 --allow-overwrite=true -d _tmp -o "${name}.zip" "$url" 2>/dev/null; then
+                curl -fsSL --retry 3 --max-time 300 -o "$tmp" "$url" || { echo "⚠️  Fail: $url"; return 0; }
+              fi
+            fi
+            [ -s "$tmp" ] || { echo "⚠️  Empty: $tmp"; return 0; }
+            local extract="_tmp/${name}_x"
+            rm -rf "$extract"; mkdir -p "$extract"
+            unzip -qo "$tmp" -d "$extract"
+            find "$extract" -type f | grep -iE "$regex" | while IFS= read -r f; do
+              cp -n "$f" "$dest/" 2>/dev/null || true
+            done
+            echo "✅ $name → $dest ($(find "$dest" -type f | wc -l) files)"
+          }
+
+          fetch_archive "openlofi"   "https://github.com/btahir/open-lofi/releases/latest/download/openlofi.zip"  "music" '\.(mp3|wav|ogg|m4a)$'
+          fetch_archive "audioscape" "https://github.com/Joejibobo/audioscape-music/archive/refs/heads/main.zip" "music" '\.(mp3|wav|m4a)$'
+
+          echo "Music total: $(find music -type f | wc -l)"
+
+      - name: "9️⃣ Download background videos"
+        run: |
+          set -euo pipefail
+          dl_video() {
+            local url="$1" out="$2"
+            if [ -s "$out" ] && [ "${OVERWRITE_EXISTING}" != "true" ]; then
+              echo "⏭️  Skip (exists): $out"; return 0
+            fi
+            mkdir -p "$(dirname "$out")"
+            if curl -fsSL --retry 3 --max-time 300 -o "$out.tmp" "$url" && [ -s "$out.tmp" ]; then
+              mv "$out.tmp" "$out"
+              echo "✅ $out ($(du -h "$out" | cut -f1))"
+            else
+              rm -f "$out.tmp"
+              echo "⚠️  Fail: $url"
             fi
           }
 
-          fetch_archive "openmoji" "https://github.com/hfg-gmuend/openmoji/releases/download/13.0.0/openmoji-svg-color.zip" "asset/emojis/openmoji" "zip"
-          fetch_archive "twemoji" "https://github.com/twitter/twemoji/archive/v13.0.1.tar.gz" "asset/emojis/twemoji" "tar.gz"
-          fetch_archive "noto_emoji" "https://github.com/googlefonts/noto-emoji/archive/refs/heads/main.zip" "asset/emojis/noto" "zip"
+          dl_video "https://github.com/X5MGC/BG/raw/main/ETHEREAL%20BLOSSOM_1_1080p_lite.mp4" "bg_videos/ethereal_blossom.mp4"
+          echo "BG videos total: $(find bg_videos -type f | wc -l)"
 
-      - name: "7️⃣ Download SFX + Music + BG Videos (Multi-source)"
-        if: inputs.mode == 'all' || inputs.mode == 'audio_video'
+      - name: "🔟 Download icons (Lucide + Feather + Heroicons + Tabler)"
         run: |
           set -euo pipefail
-          extract_media() {
-            local name="$1" url="$2" out_dir="$3" filter_expr="$4"
-            local tmp="asset/_tmp/${name}.zip"
-            curl -fsSL --retry 3 -o "$tmp" "$url" || true
-            if [ -s "$tmp" ]; then
-              rm -rf "asset/_tmp/${name}_x"
-              unzip -qo "$tmp" -d "asset/_tmp/${name}_x" || true
-              eval "find asset/_tmp/${name}_x -type f \( $filter_expr \) -exec cp -n {} \"$out_dir/\" \;"
+          fetch_archive() {
+            local name="$1" url="$2" dest="$3" regex="$4"
+            if [ "$(find "$dest" -type f 2>/dev/null | wc -l)" -gt 50 ]; then
+              echo "⏭️  Skip (populated): $dest"; return 0
             fi
+            local tmp="_tmp/${name}.zip"
+            if ! [ -s "$tmp" ] || [ "${OVERWRITE_EXISTING}" = "true" ]; then
+              if ! aria2c -x 4 -s 4 --allow-overwrite=true -d _tmp -o "${name}.zip" "$url" 2>/dev/null; then
+                curl -fsSL --retry 3 --max-time 300 -o "$tmp" "$url" || { echo "⚠️  Fail: $url"; return 0; }
+              fi
+            fi
+            [ -s "$tmp" ] || { echo "⚠️  Empty: $tmp"; return 0; }
+            local extract="_tmp/${name}_x"
+            rm -rf "$extract"; mkdir -p "$extract"
+            unzip -qo "$tmp" -d "$extract"
+            find "$extract" -type f | grep -iE "$regex" | while IFS= read -r f; do
+              cp -n "$f" "$dest/" 2>/dev/null || true
+            done
+            echo "✅ $name → $dest ($(find "$dest" -type f | wc -l) files)"
           }
 
-          # SFX
-          extract_media "sfx_sat0oshi" "https://github.com/sat0oshi/free-sound-effects/archive/refs/heads/main.zip" "asset/sfx" '-iname "*.mp3" -o -iname "*.wav" -o -iname "*.ogg"'
-          extract_media "soundkit" "https://github.com/soundza/soundkit/archive/refs/heads/main.zip" "asset/sfx" '-iname "*.mp3" -o -iname "*.wav"'
+          fetch_archive "lucide"    "https://github.com/lucide-icons/lucide/releases/latest/download/lucide-static.zip" "stickers/lucide"    '\.svg$'
+          fetch_archive "feather"   "https://github.com/feathericons/feather/archive/refs/heads/main.zip"              "stickers/feather"   '\.svg$'
+          fetch_archive "heroicons" "https://github.com/tailwindlabs/heroicons/archive/refs/heads/master.zip"          "stickers/heroicons" '\.svg$'
+          fetch_archive "tabler"    "https://github.com/tabler/tabler-icons/archive/refs/heads/main.zip"               "stickers/tabler"    '\.svg$'
 
-          # Music
-          extract_media "openlofi" "https://github.com/btahir/open-lofi/releases/latest/download/openlofi.zip" "asset/music" '-iname "*.mp3" -o -iname "*.wav" -o -iname "*.ogg"'
-          extract_media "audioscape" "https://github.com/Joejibobo/audioscape-music/archive/refs/heads/main.zip" "asset/music" '-iname "*.mp3" -o -iname "*.wav" -o -iname "*.m4a"'
+          echo "Icons total: $(find stickers -type f | wc -l)"
 
-          # BG Videos
-          curl -fsSL --retry 3 -o "asset/bg_videos/ethereal_blossom.mp4.tmp" \
-            "https://github.com/X5MGC/BG/raw/main/ETHEREAL%20BLOSSOM_1_1080p_lite.mp4" || true
-          [ -s "asset/bg_videos/ethereal_blossom.mp4.tmp" ] && mv "asset/bg_videos/ethereal_blossom.mp4.tmp" "asset/bg_videos/ethereal_blossom.mp4" || rm -f "asset/bg_videos/ethereal_blossom.mp4.tmp"
-
-      - name: "8️⃣ Download Icons, Stickers, Textures, 3D Models, Lottie & LUTs"
-        if: inputs.mode == 'all' || inputs.mode == 'graphics_3d'
+      - name: "1️⃣1️⃣ Download stickers (sebi.emojis)"
         run: |
           set -euo pipefail
-          pull_repo_files() {
-            local name="$1" url="$2" dest="$3" find_args="$4"
-            local tmp="asset/_tmp/${name}.zip"
-            curl -fsSL --retry 3 -o "$tmp" "$url" || true
-            if [ -s "$tmp" ]; then
-              rm -rf "asset/_tmp/${name}_x"
-              unzip -qo "$tmp" -d "asset/_tmp/${name}_x" || true
-              eval "find asset/_tmp/${name}_x -type f \( $find_args \) -exec cp -n {} \"$dest/\" \;"
+          if [ "$(find stickers/sticker -type f 2>/dev/null | wc -l)" -gt 20 ]; then
+            echo "⏭️  Skip: stickers/sticker already populated"
+          else
+            curl -fsSL --retry 3 --max-time 300 -o _tmp/sebi.zip "https://github.com/sebidc/sebi.emojis/archive/refs/heads/main.zip" || true
+            if [ -s _tmp/sebi.zip ]; then
+              rm -rf _tmp/sebi_x; mkdir -p _tmp/sebi_x
+              unzip -qo _tmp/sebi.zip -d _tmp/sebi_x
+              find _tmp/sebi_x -type f | grep -iE '\.(png|gif|webp)$' | while IFS= read -r f; do
+                cp -n "$f" stickers/sticker/ 2>/dev/null || true
+              done
             fi
-          }
+          fi
+          echo "Stickers total: $(find stickers/sticker -type f | wc -l)"
 
-          # Lucide icons
-          pull_repo_files "lucide" "https://github.com/lucide-icons/lucide/releases/latest/download/lucide-static.zip" "asset/stickers/lucide" '-iname "*.svg"'
-          # Stickers
-          pull_repo_files "sebi" "https://github.com/sebidc/sebi.emojis/archive/refs/heads/main.zip" "asset/stickers/sticker" '-iname "*.png"'
-          # Textures
-          pull_repo_files "polyhaven" "https://github.com/zuujis-cc0/polyhaven-textures-textiles-and-leather/archive/refs/heads/main.zip" "asset/textures" '-iname "*.jpg" -o -iname "*.png"'
-          # 3D Models
-          pull_repo_files "models3d" "https://github.com/mintdotgg/free-low-poly-models/archive/refs/heads/main.zip" "asset/3d_models" '-iname "*.glb" -o -iname "*.gltf"'
-          # Lottie
-          pull_repo_files "lottie" "https://github.com/Nexthorun/free-lottie-animations/archive/refs/heads/main.zip" "asset/lottie" '-iname "*.json"'
-
-      - name: "9️⃣ Cleanup temp & generate asset/assets_manifest.json"
+      - name: "1️⃣2️⃣ Download textures (Poly Haven CC0)"
         run: |
           set -euo pipefail
-          rm -rf asset/_tmp
+          if [ "$(find textures -type f 2>/dev/null | wc -l)" -gt 20 ]; then
+            echo "⏭️  Skip: textures already populated"
+          else
+            curl -fsSL --retry 3 --max-time 300 -o _tmp/polyhaven.zip "https://github.com/zuujis-cc0/polyhaven-textures-textiles-and-leather/archive/refs/heads/main.zip" || true
+            if [ -s _tmp/polyhaven.zip ]; then
+              rm -rf _tmp/polyhaven_x; mkdir -p _tmp/polyhaven_x
+              unzip -qo _tmp/polyhaven.zip -d _tmp/polyhaven_x
+              find _tmp/polyhaven_x -type f | grep -iE '\.(jpg|jpeg|png)$' | while IFS= read -r f; do
+                cp -n "$f" textures/ 2>/dev/null || true
+              done
+            fi
+          fi
+          echo "Textures total: $(find textures -type f | wc -l)"
+
+      - name: "1️⃣3️⃣ Download 3D models (CC0 low-poly)"
+        run: |
+          set -euo pipefail
+          if [ "$(find 3d_models -type f 2>/dev/null | wc -l)" -gt 10 ]; then
+            echo "⏭️  Skip: 3d_models already populated"
+          else
+            curl -fsSL --retry 3 --max-time 300 -o _tmp/models.zip "https://github.com/mintdotgg/free-low-poly-models/archive/refs/heads/main.zip" || true
+            if [ -s _tmp/models.zip ]; then
+              rm -rf _tmp/models_x; mkdir -p _tmp/models_x
+              unzip -qo _tmp/models.zip -d _tmp/models_x
+              find _tmp/models_x -type f | grep -iE '\.(glb|gltf|obj|fbx)$' | while IFS= read -r f; do
+                cp -n "$f" 3d_models/ 2>/dev/null || true
+              done
+            fi
+          fi
+          echo "3D models total: $(find 3d_models -type f | wc -l)"
+
+      - name: "1️⃣4️⃣ Download Lottie animations"
+        run: |
+          set -euo pipefail
+          if [ "$(find lottie -type f 2>/dev/null | wc -l)" -gt 10 ]; then
+            echo "⏭️  Skip: lottie already populated"
+          else
+            curl -fsSL --retry 3 --max-time 300 -o _tmp/lottie.zip "https://github.com/Nexthorun/free-lottie-animations/archive/refs/heads/main.zip" || true
+            if [ -s _tmp/lottie.zip ]; then
+              rm -rf _tmp/lottie_x; mkdir -p _tmp/lottie_x
+              unzip -qo _tmp/lottie.zip -d _tmp/lottie_x
+              find _tmp/lottie_x -type f | grep -iE '\.json$' | while IFS= read -r f; do
+                cp -n "$f" lottie/ 2>/dev/null || true
+              done
+            fi
+          fi
+          echo "Lottie total: $(find lottie -type f | wc -l)"
+
+      - name: "1️⃣5️⃣ Cleanup, filter oversized files & generate manifest"
+        run: |
+          set -euo pipefail
+          rm -rf _tmp
+
           python3 - <<'PY'
           import hashlib, json, pathlib
 
-          base = pathlib.Path("asset")
-          categories = [
+          root = pathlib.Path(".")
+          asset_dirs = [
               "fonts", "emojis", "sfx", "music", "bg_videos",
-              "stickers", "textures", "3d_models", "lottie", "luts"
+              "stickers", "textures", "3d_models", "lottie", "luts",
           ]
-          manifest = {"branch": "development", "root": "asset", "categories": {}}
+          LIMIT = 90 * 1024 * 1024  # GitHub per-file hard limit = 100 MB
+
+          removed = []
+          manifest = {"branch": "development", "categories": {}}
           total_files = 0
           total_bytes = 0
 
-          for cat in categories:
-              p = base / cat
+          for d in asset_dirs:
+              p = root / d
+              if not p.exists():
+                  manifest["categories"][d] = {"count": 0, "bytes": 0, "files": []}
+                  continue
               items = []
               cat_bytes = 0
-              if p.exists():
-                  for f in sorted(p.rglob("*")):
-                      if f.is_file() and f.name != ".gitkeep":
-                          sz = f.stat().st_size
-                          cat_bytes += sz
-                          h = hashlib.sha256(f.read_bytes()).hexdigest()[:12]
-                          items.append({
-                              "path": str(f.relative_to(base)),
-                              "bytes": sz,
-                              "sha256_12": h
-                          })
+              for f in sorted(p.rglob("*")):
+                  if not f.is_file() or f.name == ".gitkeep":
+                      continue
+                  sz = f.stat().st_size
+                  if sz > LIMIT:
+                      removed.append((str(f), sz))
+                      try:
+                          f.unlink()
+                      except Exception:
+                          pass
+                      continue
+                  cat_bytes += sz
+                  sha = hashlib.sha256(f.read_bytes()).hexdigest()[:12]
+                  items.append({
+                      "path": str(f.relative_to(root)),
+                      "bytes": sz,
+                      "sha256_12": sha,
+                  })
               total_files += len(items)
               total_bytes += cat_bytes
-              manifest["categories"][cat] = {
+              manifest["categories"][d] = {
                   "count": len(items),
                   "bytes": cat_bytes,
-                  "files": items[:1000]
+                  "files": items[:500],
               }
 
           manifest["total_files"] = total_files
           manifest["total_bytes"] = total_bytes
-          (base / "assets_manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
-          print(f"Total files: {total_files}, Total MB: {total_bytes / (1024*1024):.2f}")
+
+          pathlib.Path("assets_manifest.json").write_text(
+              json.dumps(manifest, indent=2), encoding="utf-8"
+          )
+
+          if removed:
+              print(f"⚠️  Removed {len(removed)} oversized files (> 90 MB):")
+              for path, size in removed:
+                  print(f"    - {path} ({size/1048576:.1f} MB)")
+
+          print(f"✅ Manifest written: {total_files} files, {total_bytes/(1024*1024):.2f} MB")
           PY
 
+          echo "--- Per-category summary ---"
+          jq -r '.categories | to_entries[] | "  \(.key): \(.value.count) files (\((.value.bytes/1048576)|floor) MB)"' assets_manifest.json
+
           {
-            echo "### 📦 ALL Free CC0 Assets Summary (development -> asset/)"
-            jq -r '.categories | to_entries[] | "- **\(.key)**: \(.value.count) files (\((.value.bytes/1048576)|floor) MB)"' asset/assets_manifest.json
+            echo "## 📦 Asset Download Summary (branch: development)"
+            echo ""
+            echo "| Category | Files | Size |"
+            echo "|---|---|---|"
+            jq -r '.categories | to_entries[] | "| \(.key) | \(.value.count) | \((.value.bytes/1048576)|floor) MB |"' assets_manifest.json
+            echo ""
+            echo "**Total:** $(jq -r '.total_files' assets_manifest.json) files, $(jq -r '(.total_bytes/1048576)|floor' assets_manifest.json) MB"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: "🔟 Upload full asset/ bundle as Artifact (optional)"
-        if: inputs.upload_artifact_bundle == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: asset-bundle-development
-          path: asset/
-          retention-days: 14
-
-      - name: "1️⃣1️⃣ Commit & push ONLY to development"
-        env:
-          TOKEN_GITHUB: ${{ secrets.TOKEN_GITHUB }}
+      - name: "1️⃣6️⃣ Commit & push to development ONLY"
+        id: git_push
         run: |
           set -euo pipefail
           if [ "${GITHUB_REF}" != "refs/heads/development" ]; then
-            echo "❌ Push blocked."
-            exit 1
-          fi
-          if [ -z "${TOKEN_GITHUB:-}" ]; then
-            echo "❌ TOKEN_GITHUB secret missing."
+            echo "❌ Push blocked: only 'development' allowed."
             exit 1
           fi
 
-          git config user.name "github-actions[bot]"
+          git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add asset/
+
+          # Add only known asset dirs + manifest — never `git add -A`
+          for d in fonts emojis sfx music bg_videos stickers textures 3d_models lottie luts; do
+            [ -d "$d" ] && git add "$d" || true
+          done
+          [ -f assets_manifest.json ] && git add assets_manifest.json || true
 
           if git diff --cached --quiet; then
-            echo "No new asset changes to commit."
+            echo "ℹ️  No changes to commit"
+            echo "changed=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
-          git commit -m "chore(asset)[dev]: download all free CC0 assets into asset/"
-          git remote set-url origin "https://x-access-token:${TOKEN_GITHUB}@github.com/${{ github.repository }}.git"
-          git push origin "HEAD:refs/heads/development"
+          git commit -m "chore(assets)[dev]: auto-download all free CC0 assets"
+
+          for attempt in 1 2 3; do
+            echo "🚀 Push attempt $attempt → development"
+            if git push origin "HEAD:refs/heads/development"; then
+              echo "✅ Push succeeded"
+              echo "changed=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "⚠️  Push failed, syncing with remote..."
+            git fetch origin development || true
+            git rebase origin/development || git rebase --abort || true
+            sleep 5
+          done
+
+          echo "❌ Failed to push after 3 attempts"
+          exit 1
+
+      - name: "1️⃣7️⃣ Notify Telegram"
+        if: always() && inputs.notify_telegram == 'true'
+        run: |
+          set -euo pipefail
+          if [ -z "${TELEGRAM_API_REPORT_TOKEN:-}" ] || [ -z "${TELEGRAM_API_REPORT_CHAT_ID:-}" ]; then
+            echo "ℹ️  Telegram secrets not configured, skipping."
+            exit 0
+          fi
+
+          STATUS="${{ job.status }}"
+          case "$STATUS" in
+            success)   ICON="✅" ;;
+            failure)   ICON="❌" ;;
+            cancelled) ICON="⚠️" ;;
+            *)         ICON="ℹ️" ;;
+          esac
+
+          TOTAL="?"
+          [ -f assets_manifest.json ] && TOTAL=$(jq -r '.total_files' assets_manifest.json 2>/dev/null || echo "?")
+          RUN_URL="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+
+          MSG="${ICON} *Assets download ${STATUS}*
+
+          *Branch:* development
+          *Total files:* ${TOTAL}
+          *Changed:* ${{ steps.git_push.outputs.changed || 'unknown' }}
+
+          [View run](${RUN_URL})"
+
+          curl -fsS -X POST "https://api.telegram.org/bot${TELEGRAM_API_REPORT_TOKEN}/sendMessage" \
+            --data-urlencode "chat_id=${TELEGRAM_API_REPORT_CHAT_ID}" \
+            --data-urlencode "text=${MSG}" \
+            --data-urlencode "parse_mode=Markdown" \
+            --data-urlencode "disable_web_page_preview=true" >/dev/null \
+            && echo "✅ Telegram sent" \
+            || echo "⚠️  Telegram failed (non-fatal)"
