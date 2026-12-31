@@ -7,6 +7,7 @@ on:
         description: "Branch jahan saari files push hongi"
         required: false
         default: "main"
+        type: string
       overwrite_existing:
         description: "Purani files ko overwrite karein?"
         required: false
@@ -28,42 +29,69 @@ permissions:
   contents: write
 
 concurrency:
-  group: bootstrap-video-generator-${{ github.ref }}
-  cancel-in-progress: true
+  group: bootstrap-video-generator-${{ inputs.target_branch }}
+  cancel-in-progress: false
 
 jobs:
   bootstrap:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     env:
       OVERWRITE_EXISTING: ${{ inputs.overwrite_existing }}
+      TARGET_BRANCH: ${{ inputs.target_branch }}
       TELEGRAM_API_REPORT_TOKEN: ${{ secrets.TELEGRAM_API_REPORT_TOKEN }}
       TELEGRAM_API_REPORT_CHAT_ID: ${{ secrets.TELEGRAM_API_REPORT_CHAT_ID }}
 
     steps:
-      - name: Checkout repository
+      - name: 📥 Checkout repository
         uses: actions/checkout@v4
         with:
           ref: ${{ inputs.target_branch }}
           token: ${{ secrets.TOKEN_GITHUB }}
+          fetch-depth: 0
 
-      - name: Create Video_generator code and 3 video workflows (preserving assets/)
+      - name: 🔍 Preflight checks
+        run: |
+          set -euo pipefail
+          echo "Target branch : $TARGET_BRANCH"
+          echo "Overwrite     : $OVERWRITE_EXISTING"
+          echo "Notify TG     : ${{ inputs.notify_telegram }}"
+          command -v git   >/dev/null || { echo "git missing"; exit 1; }
+          command -v python3 >/dev/null || { echo "python3 missing"; exit 1; }
+          git status --short
+
+      - name: 🏗️  Generate Video_generator code + 3 video workflows
+        id: generate
         shell: bash
         run: |
           set -euo pipefail
 
+          # Literal dollar sign so we can emit "${{ secrets.XXX }}" into generated files
+          # without GitHub Actions eating the expression during workflow evaluation.
+          D='$'
+
           mkdir -p Video_generator/modules Video_generator/pipelines .github/workflows
+
+          CREATED=0
+          SKIPPED=0
+          CREATED_LIST=""
 
           write_file() {
             local target="$1"
             if [ -f "$target" ] && [ "${OVERWRITE_EXISTING}" != "true" ]; then
-              echo "Skipping existing: $target"
+              echo "⏭️  Skipping existing: $target"
+              SKIPPED=$((SKIPPED + 1))
+              # drain stdin from heredoc
+              cat >/dev/null
               return 0
             fi
             cat > "$target"
-            echo "Wrote: $target"
+            echo "✅ Wrote: $target"
+            CREATED=$((CREATED + 1))
+            CREATED_LIST="${CREATED_LIST}"$'\n'"- ${target}"
           }
 
-          # config.py
+          # ==================== config.py ====================
           write_file Video_generator/config.py <<'EOF'
           import os
           from pathlib import Path
@@ -116,7 +144,7 @@ jobs:
           LOCKED_FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
           EOF
 
-          # main.py & requirements.txt
+          # ==================== main.py ====================
           write_file Video_generator/main.py <<'EOF'
           import argparse
           import sys
@@ -142,15 +170,17 @@ jobs:
               main()
           EOF
 
+          # ==================== requirements.txt ====================
           write_file Video_generator/requirements.txt <<'EOF'
           requests>=2.31.0
           edge-tts>=6.1.0
           EOF
 
-          # modules & pipelines
+          # ==================== __init__.py markers ====================
           : > Video_generator/modules/__init__.py
           : > Video_generator/pipelines/__init__.py
 
+          # ==================== modules/hadees_fetching.py ====================
           write_file Video_generator/modules/hadees_fetching.py <<'EOF'
           import random
           import re
@@ -162,39 +192,53 @@ jobs:
               {"text": "The best among you are those with the best character.", "source": "Sahih al-Bukhari 6029"},
           ]
 
+          def _parse(raw: str):
+              tm = re.search(r"TEXT:\s*(.+)", raw, re.I)
+              sm = re.search(r"SOURCE:\s*(.+)", raw, re.I)
+              if not tm:
+                  return None
+              return {"text": tm.group(1).strip()[:260],
+                      "source": (sm.group(1).strip()[:80] if sm else "Hadees")}
+
           def fetch_hadees(count: int = 1, lang: str = "urdu-hindi") -> list[dict]:
               prompt = f"One short Hadees in {lang} as:\nTEXT: ...\nSOURCE: ..."
-              for url, headers, payload, extractor in [
-                  (
+              providers = []
+              if config.GEMINI_API_KEY:
+                  providers.append((
                       f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={config.GEMINI_API_KEY}",
                       {},
                       {"contents": [{"parts": [{"text": prompt}]}]},
                       lambda d: d["candidates"][0]["content"]["parts"][0]["text"],
-                  ) if config.GEMINI_API_KEY else (None, None, None, None),
-                  (
+                  ))
+              if config.GROQ_API_KEY:
+                  providers.append((
                       "https://api.groq.com/openai/v1/chat/completions",
                       {"Authorization": f"Bearer {config.GROQ_API_KEY}"},
-                      {"model": "llama-3.1-8b-instant", "messages": [{"role": "user", "content": prompt}], "max_tokens": 180},
+                      {"model": "llama-3.1-8b-instant",
+                       "messages": [{"role": "user", "content": prompt}],
+                       "max_tokens": 180},
                       lambda d: d["choices"][0]["message"]["content"],
-                  ) if config.GROQ_API_KEY else (None, None, None, None),
-              ]:
-                  if not url:
-                      continue
+                  ))
+              results = []
+              for url, headers, payload, extractor in providers:
                   try:
                       r = requests.post(url, headers=headers, json=payload, timeout=20)
                       if r.ok:
-                          raw = (extractor(r.json()) or "").strip()
-                          tm = re.search(r"TEXT:\s*(.+)", raw, re.I)
-                          sm = re.search(r"SOURCE:\s*(.+)", raw, re.I)
-                          if tm:
-                              return [{"text": tm.group(1).strip()[:260], "source": sm.group(1).strip()[:80] if sm else "Hadees"}]
+                          parsed = _parse((extractor(r.json()) or "").strip())
+                          if parsed:
+                              results.append(parsed)
+                              if len(results) >= count:
+                                  return results[:count]
                   except Exception:
-                      pass
+                      continue
+              if results:
+                  return results[:count]
               pool = FALLBACK_HADEES[:]
               random.shuffle(pool)
               return [dict(pool[i % len(pool)]) for i in range(max(1, count))]
           EOF
 
+          # ==================== modules/audio_generator.py ====================
           write_file Video_generator/modules/audio_generator.py <<'EOF'
           import subprocess
           from pathlib import Path
@@ -218,48 +262,59 @@ jobs:
                   except Exception:
                       pass
               try:
-                  subprocess.run(["edge-tts", "--voice", voice, "--text", text, "--write-media", str(out)], check=True, timeout=60)
+                  subprocess.run(["edge-tts", "--voice", voice, "--text", text,
+                                  "--write-media", str(out)], check=True, timeout=60)
                   if out.exists() and out.stat().st_size > 512:
                       return str(out)
               except Exception:
                   pass
-              subprocess.run(["ffmpeg", "-y", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo", "-t", "5", str(out)], check=True)
+              subprocess.run(["ffmpeg", "-y", "-f", "lavfi",
+                              "-i", "anullsrc=r=44100:cl=stereo", "-t", "5", str(out)],
+                             check=True)
               return str(out)
           EOF
 
+          # ==================== modules/video_fetching.py ====================
           write_file Video_generator/modules/video_fetching.py <<'EOF'
           import subprocess
           from pathlib import Path
 
-          def fetch_background_video(query: str, out_path: str, width: int = 1080, height: int = 1920, duration: int = 8) -> str:
+          def fetch_background_video(query: str, out_path: str,
+                                     width: int = 1080, height: int = 1920,
+                                     duration: int = 8) -> str:
               out = Path(out_path)
               out.parent.mkdir(parents=True, exist_ok=True)
               subprocess.run(
-                  ["ffmpeg", "-y", "-f", "lavfi", "-i", f"color=c=0x090d16:s={width}x{height}:r=30:d={duration}",
+                  ["ffmpeg", "-y", "-f", "lavfi",
+                   "-i", f"color=c=0x090d16:s={width}x{height}:r=30:d={duration}",
                    "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", str(out)],
                   check=True,
               )
               return str(out)
           EOF
 
+          # ==================== modules/intro.py ====================
           write_file Video_generator/modules/intro.py <<'EOF'
           from modules.video_fetching import fetch_background_video
           def build_intro(out_path: str, width: int = 1080, height: int = 1920, duration: int = 3) -> str:
               return fetch_background_video("intro", out_path, width, height, duration)
           EOF
 
+          # ==================== modules/cta.py ====================
           write_file Video_generator/modules/cta.py <<'EOF'
           from modules.video_fetching import fetch_background_video
           def build_cta(out_path: str, width: int = 1080, height: int = 1920, duration: int = 3) -> str:
               return fetch_background_video("cta", out_path, width, height, duration)
           EOF
 
+          # ==================== modules/outro.py ====================
           write_file Video_generator/modules/outro.py <<'EOF'
           from modules.video_fetching import fetch_background_video
           def build_outro(out_path: str, width: int = 1080, height: int = 1920, duration: int = 3) -> str:
               return fetch_background_video("outro", out_path, width, height, duration)
           EOF
 
+          # ==================== pipelines/_runner.py ====================
           write_file Video_generator/pipelines/_runner.py <<'EOF'
           import subprocess, time
           from pathlib import Path
@@ -271,7 +326,8 @@ jobs:
           from modules.outro import build_outro
           from modules.video_fetching import fetch_background_video
 
-          def render_hadees_pipeline(kind: str, width: int, height: int, count: int = 1, include_cta: bool = True) -> Path:
+          def render_hadees_pipeline(kind: str, width: int, height: int,
+                                     count: int = 1, include_cta: bool = True) -> Path:
               run_id = int(time.time())
               work = config.TMP_OUT_DIR / "_work" / f"{kind}_{run_id}"
               out_dir = config.TMP_OUT_DIR / kind
@@ -284,7 +340,8 @@ jobs:
                   vo = generate_audio(f"{q['text']} — {q['source']}", str(work / f"vo_{idx}.mp3"))
                   seg = work / f"seg_{idx}.mp4"
                   subprocess.run(
-                      ["ffmpeg", "-y", "-i", bg, "-i", vo, "-shortest", "-c:v", "libx264", "-preset", "veryfast",
+                      ["ffmpeg", "-y", "-i", bg, "-i", vo, "-shortest",
+                       "-c:v", "libx264", "-preset", "veryfast",
                        "-c:a", "aac", "-pix_fmt", "yuv420p", str(seg)],
                       check=True,
                   )
@@ -298,35 +355,47 @@ jobs:
               final_mp4 = out_dir / f"Sawajstudio_{kind}_{run_id}.mp4"
               subprocess.run(
                   ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(lst),
-                   "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-c:a", "aac", "-movflags", "+faststart", str(final_mp4)],
+                   "-c:v", "libx264", "-preset", "veryfast", "-crf", "21",
+                   "-c:a", "aac", "-movflags", "+faststart", str(final_mp4)],
                   check=True,
               )
               return final_mp4
           EOF
 
+          # ==================== pipelines/short_hadees_video.py ====================
           write_file Video_generator/pipelines/short_hadees_video.py <<'EOF'
           from pipelines._runner import render_hadees_pipeline
           def run():
               return render_hadees_pipeline("short", 1080, 1920, 1, True)
           EOF
 
+          # ==================== pipelines/story_hadees_video.py ====================
           write_file Video_generator/pipelines/story_hadees_video.py <<'EOF'
           from pipelines._runner import render_hadees_pipeline
           def run():
               return render_hadees_pipeline("story", 1080, 1920, 1, False)
           EOF
 
+          # ==================== pipelines/long_hadees_video.py ====================
           write_file Video_generator/pipelines/long_hadees_video.py <<'EOF'
           import os
           from pipelines._runner import render_hadees_pipeline
           def run():
-              return render_hadees_pipeline("long", 1920, 1080, int(os.getenv("HADEES_COUNT", "5") or "5"), True)
+              return render_hadees_pipeline(
+                  "long", 1920, 1080,
+                  int(os.getenv("HADEES_COUNT", "5") or "5"), True,
+              )
           EOF
 
+          # ==================== workflow generator ====================
+          # NOTE: ${D}{{ ... }} pattern is used so GitHub Actions does NOT
+          # substitute these expressions at bootstrap time; bash expands ${D}
+          # to '$' and writes literal "${{ ... }}" into the generated workflow.
           write_video_wf() {
             local path="$1" title="$2" kind="$3" secret_name="$4"
-            cat > "$path" <<EOF
+            cat > "$path" <<WFEOF
           name: "🎬 Sawajstudio ${title}"
+
           on:
             workflow_dispatch:
               inputs:
@@ -334,63 +403,205 @@ jobs:
                   description: "Language / voice preset"
                   required: false
                   default: "urdu-hindi"
+
           permissions:
             contents: read
+
+          concurrency:
+            group: sawajstudio-${kind}-video-\${{ github.ref_name }}
+            cancel-in-progress: false
+
           jobs:
             build-video:
               runs-on: ubuntu-latest
+              timeout-minutes: 45
               env:
-                GDRIVE_CLIENT_ID: \${{ secrets.GDRIVE_CLIENT_ID }}
-                GDRIVE_CLIENT_SECRET: \${{ secrets.GDRIVE_CLIENT_SECRET }}
-                GDRIVE_REFRESH_TOKEN: \${{ secrets.GDRIVE_REFRESH_TOKEN }}
-                GDRIVE_FOLDER_ID: \${{ secrets.${secret_name} }}
-                TELEGRAM_API_REPORT_TOKEN: \${{ secrets.TELEGRAM_API_REPORT_TOKEN }}
-                TELEGRAM_API_REPORT_CHAT_ID: \${{ secrets.TELEGRAM_API_REPORT_CHAT_ID }}
-                VIDEO_LANG: \${{ inputs.language }}
+                GDRIVE_CLIENT_ID: ${D}{{ secrets.GDRIVE_CLIENT_ID }}
+                GDRIVE_CLIENT_SECRET: ${D}{{ secrets.GDRIVE_CLIENT_SECRET }}
+                GDRIVE_REFRESH_TOKEN: ${D}{{ secrets.GDRIVE_REFRESH_TOKEN }}
+                GDRIVE_FOLDER_ID: ${D}{{ secrets.${secret_name} }}
+                TELEGRAM_API_REPORT_TOKEN: ${D}{{ secrets.TELEGRAM_API_REPORT_TOKEN }}
+                TELEGRAM_API_REPORT_CHAT_ID: ${D}{{ secrets.TELEGRAM_API_REPORT_CHAT_ID }}
+                VIDEO_LANG: ${D}{{ inputs.language }}
               steps:
-                - uses: actions/checkout@v4
-                - uses: actions/setup-python@v5
+                - name: 📥 Checkout
+                  uses: actions/checkout@v4
+
+                - name: 🐍 Setup Python
+                  uses: actions/setup-python@v5
                   with:
                     python-version: "3.11"
-                - run: |
-                    sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+
+                - name: 📦 Install dependencies
+                  run: |
+                    set -euo pipefail
+                    sudo apt-get update -qq
+                    sudo apt-get install -y -qq ffmpeg
                     pip install -q -r Video_generator/requirements.txt
+
+                - name: 🎬 Generate ${kind} video
+                  run: |
+                    set -euo pipefail
                     mkdir -p /tmp/sawaj_out/${kind}
                     python3 Video_generator/main.py --type ${kind}
-                - uses: actions/upload-artifact@v4
+
+                - name: 📤 Upload video artifact
                   if: always()
+                  uses: actions/upload-artifact@v4
                   with:
-                    name: sawajstudio-${kind}-video-\${{ github.run_id }}
+                    name: sawajstudio-${kind}-video-${D}{{ github.run_id }}
                     path: /tmp/sawaj_out/${kind}/*.mp4
                     if-no-files-found: warn
-          EOF
+                    retention-days: 14
+          WFEOF
+            echo "✅ Wrote: $path"
+            CREATED=$((CREATED + 1))
+            CREATED_LIST="${CREATED_LIST}"$'\n'"- ${path}"
           }
 
-          write_video_wf ".github/workflows/Long video.yml" "Long Hadees Video" "long" "FINAL_VIDEOS_GDRIVE_F_LONG_VIDEOS_ID"
+          write_video_wf ".github/workflows/Long video.yml"  "Long Hadees Video"  "long"  "FINAL_VIDEOS_GDRIVE_F_LONG_VIDEOS_ID"
           write_video_wf ".github/workflows/Short video.yml" "Short Hadees Video" "short" "FINAL_VIDEOS_GDRIVE_F_SHORT_VIDEOS_ID"
           write_video_wf ".github/workflows/Story video.yml" "Story Hadees Video" "story" "FINAL_VIDEOS_GDRIVE_F_STORY_VIDEOS_ID"
 
-      - name: Commit and push
+          # Export counts for downstream steps
+          echo "created=${CREATED}" >> "$GITHUB_OUTPUT"
+          echo "skipped=${SKIPPED}" >> "$GITHUB_OUTPUT"
+
+          # Job summary
+          {
+            echo "## 📦 Bootstrap Summary"
+            echo ""
+            echo "| Metric | Value |"
+            echo "|---|---|"
+            echo "| Created | ${CREATED} |"
+            echo "| Skipped | ${SKIPPED} |"
+            echo ""
+            if [ -n "${CREATED_LIST}" ]; then
+              echo "### Files created"
+              echo -e "${CREATED_LIST}"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 🧪 Validate generated Python + YAML
+        run: |
+          set -euo pipefail
+          echo "🐍 Compiling Python..."
+          python3 -m compileall -q Video_generator
+          echo "✅ Python compile OK"
+
+          echo "📄 Validating workflow YAML..."
+          pip install -q pyyaml
+          python3 - <<'PY'
+          import glob, sys, yaml
+          errors = []
+          for f in sorted(glob.glob('.github/workflows/*.yml')):
+              try:
+                  yaml.safe_load(open(f))
+                  print(f"✅ {f}")
+              except Exception as e:
+                  errors.append(f"{f}: {e}")
+          if errors:
+              print("❌ YAML errors:")
+              for e in errors:
+                  print(f"  - {e}")
+              sys.exit(1)
+          PY
+
+          echo "🔎 Sanity check: generated workflows must contain literal \${{ secrets.* }}"
+          for f in .github/workflows/Long\ video.yml .github/workflows/Short\ video.yml .github/workflows/Story\ video.yml; do
+            if grep -q '\${{ secrets\.' "$f"; then
+              echo "✅ $f contains \${{ secrets.* }}"
+            else
+              echo "❌ $f MISSING literal \${{ secrets.* }} — escaping bug!"
+              exit 1
+            fi
+          done
+
+      - name: 📤 Upload generated files as artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bootstrap-generated-files-${{ github.run_id }}
+          path: |
+            Video_generator/
+            .github/workflows/Long video.yml
+            .github/workflows/Short video.yml
+            .github/workflows/Story video.yml
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: 💾 Commit and push
         id: git_push
         run: |
           set -euo pipefail
-          git config user.name "github-actions[bot]"
+          git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add Video_generator/ ".github/workflows/Long video.yml" ".github/workflows/Short video.yml" ".github/workflows/Story video.yml"
+
+          git add \
+            Video_generator/ \
+            ".github/workflows/Long video.yml" \
+            ".github/workflows/Short video.yml" \
+            ".github/workflows/Story video.yml"
+
           if git diff --cached --quiet; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "ℹ️  No changes to commit"
             exit 0
           fi
-          git commit -m "feat: bootstrap Video_generator and video workflows"
-          git push origin "HEAD:refs/heads/${{ inputs.target_branch }}"
-          echo "changed=true" >> "$GITHUB_OUTPUT"
 
-      - name: Notify Telegram
+          git commit -m "feat(bootstrap): Video_generator + 3 video workflows"
+
+          for attempt in 1 2 3; do
+            echo "🚀 Push attempt $attempt → $TARGET_BRANCH"
+            if git push origin "HEAD:refs/heads/${TARGET_BRANCH}"; then
+              echo "changed=true" >> "$GITHUB_OUTPUT"
+              echo "✅ Push succeeded"
+              exit 0
+            fi
+            echo "⚠️  Push failed, syncing with remote..."
+            git fetch origin "${TARGET_BRANCH}" || true
+            git pull --rebase origin "${TARGET_BRANCH}" || true
+            sleep 5
+          done
+
+          echo "❌ Failed to push after 3 attempts"
+          exit 1
+
+      - name: 📣 Notify Telegram
         if: always() && inputs.notify_telegram == 'true'
         run: |
           set -euo pipefail
-          [ -z "${TELEGRAM_API_REPORT_TOKEN:-}" ] || [ -z "${TELEGRAM_API_REPORT_CHAT_ID:-}" ] && exit 0
-          MSG="✅ Bootstrap done on ${{ inputs.target_branch }} (changed=${{ steps.git_push.outputs.changed || 'unknown' }})"
+          if [ -z "${TELEGRAM_API_REPORT_TOKEN:-}" ] || [ -z "${TELEGRAM_API_REPORT_CHAT_ID:-}" ]; then
+            echo "ℹ️  Telegram secrets not configured, skipping."
+            exit 0
+          fi
+
+          STATUS="${{ job.status }}"
+          case "$STATUS" in
+            success)   ICON="✅" ;;
+            failure)   ICON="❌" ;;
+            cancelled) ICON="⚠️" ;;
+            *)         ICON="ℹ️" ;;
+          esac
+
+          CHANGED="${{ steps.git_push.outputs.changed || 'unknown' }}"
+          CREATED="${{ steps.generate.outputs.created || 0 }}"
+          SKIPPED="${{ steps.generate.outputs.skipped || 0 }}"
+          RUN_URL="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+
+          MSG="${ICON} *Bootstrap ${STATUS}*
+
+          *Branch:* \`${TARGET_BRANCH}\`
+          *Created:* ${CREATED}
+          *Skipped:* ${SKIPPED}
+          *Changed:* ${CHANGED}
+
+          [View run](${RUN_URL})"
+
           curl -fsS -X POST "https://api.telegram.org/bot${TELEGRAM_API_REPORT_TOKEN}/sendMessage" \
-            -d "chat_id=${TELEGRAM_API_REPORT_CHAT_ID}" \
-            --data-urlencode "text=${MSG}" >/dev/null || true
+            --data-urlencode "chat_id=${TELEGRAM_API_REPORT_CHAT_ID}" \
+            --data-urlencode "text=${MSG}" \
+            --data-urlencode "parse_mode=Markdown" \
+            --data-urlencode "disable_web_page_preview=true" >/dev/null \
+            && echo "✅ Telegram notification sent" \
+            || echo "⚠️  Telegram notification failed (non-fatal)"
