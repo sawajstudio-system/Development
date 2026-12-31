@@ -41,9 +41,6 @@ jobs:
       TARGET_BRANCH: ${{ inputs.target_branch }}
       TELEGRAM_API_REPORT_TOKEN: ${{ secrets.TELEGRAM_API_REPORT_TOKEN }}
       TELEGRAM_API_REPORT_CHAT_ID: ${{ secrets.TELEGRAM_API_REPORT_CHAT_ID }}
-      # ── FIX: never write the literal "${{" token in a run: block ──
-      OPEN_EXPR: '${{'
-      CLOSE_EXPR: '}}'
 
     steps:
       - name: 📥 Checkout repository
@@ -59,15 +56,20 @@ jobs:
           echo "Target branch : $TARGET_BRANCH"
           echo "Overwrite     : $OVERWRITE_EXISTING"
           echo "Notify TG     : ${{ inputs.notify_telegram }}"
-          command -v git    >/dev/null || { echo "git missing"; exit 1; }
+          command -v git     >/dev/null || { echo "git missing"; exit 1; }
           command -v python3 >/dev/null || { echo "python3 missing"; exit 1; }
           git status --short
 
-      - name: 🏗️  Generate Video_generator code + 3 video workflows
+      - name: 🏗️ Generate Video_generator code + 3 video workflows
         id: generate
         shell: bash
         run: |
           set -euo pipefail
+
+          # Safe construction: NEVER write raw dollar-curly-curly in this YAML
+          D='$'
+          OB='{{'
+          CB='}}'
 
           mkdir -p Video_generator/modules Video_generator/pipelines .github/workflows
 
@@ -78,7 +80,7 @@ jobs:
           write_file() {
             local target="$1"
             if [ -f "$target" ] && [ "${OVERWRITE_EXISTING}" != "true" ]; then
-              echo "⏭️  Skipping existing: $target"
+              echo "⏭️ Skipping existing: $target"
               SKIPPED=$((SKIPPED + 1))
               cat >/dev/null
               return 0
@@ -194,8 +196,10 @@ jobs:
               sm = re.search(r"SOURCE:\s*(.+)", raw, re.I)
               if not tm:
                   return None
-              return {"text": tm.group(1).strip()[:260],
-                      "source": (sm.group(1).strip()[:80] if sm else "Hadees")}
+              return {
+                  "text": tm.group(1).strip()[:260],
+                  "source": sm.group(1).strip()[:80] if sm else "Hadees",
+              }
 
           def fetch_hadees(count: int = 1, lang: str = "urdu-hindi") -> list[dict]:
               prompt = f"One short Hadees in {lang} as:\nTEXT: ...\nSOURCE: ..."
@@ -385,7 +389,6 @@ jobs:
           EOF
 
           # ==================== workflow generator ====================
-          # Use ${OPEN_EXPR} / ${CLOSE_EXPR} env vars instead of literal "${{".
           write_video_wf() {
             local path="$1" title="$2" kind="$3" secret_name="$4"
             cat > "$path" <<WFEOF
@@ -403,7 +406,7 @@ jobs:
             contents: read
 
           concurrency:
-            group: sawajstudio-${kind}-video-\${OPEN_EXPR} github.ref_name \${CLOSE_EXPR}
+            group: sawajstudio-${kind}-video-${D}${OB} github.ref_name ${CB}
             cancel-in-progress: false
 
           jobs:
@@ -411,13 +414,13 @@ jobs:
               runs-on: ubuntu-latest
               timeout-minutes: 45
               env:
-                GDRIVE_CLIENT_ID: \${OPEN_EXPR} secrets.GDRIVE_CLIENT_ID \${CLOSE_EXPR}
-                GDRIVE_CLIENT_SECRET: \${OPEN_EXPR} secrets.GDRIVE_CLIENT_SECRET \${CLOSE_EXPR}
-                GDRIVE_REFRESH_TOKEN: \${OPEN_EXPR} secrets.GDRIVE_REFRESH_TOKEN \${CLOSE_EXPR}
-                GDRIVE_FOLDER_ID: \${OPEN_EXPR} secrets.${secret_name} \${CLOSE_EXPR}
-                TELEGRAM_API_REPORT_TOKEN: \${OPEN_EXPR} secrets.TELEGRAM_API_REPORT_TOKEN \${CLOSE_EXPR}
-                TELEGRAM_API_REPORT_CHAT_ID: \${OPEN_EXPR} secrets.TELEGRAM_API_REPORT_CHAT_ID \${CLOSE_EXPR}
-                VIDEO_LANG: \${OPEN_EXPR} inputs.language \${CLOSE_EXPR}
+                GDRIVE_CLIENT_ID: ${D}${OB} secrets.GDRIVE_CLIENT_ID ${CB}
+                GDRIVE_CLIENT_SECRET: ${D}${OB} secrets.GDRIVE_CLIENT_SECRET ${CB}
+                GDRIVE_REFRESH_TOKEN: ${D}${OB} secrets.GDRIVE_REFRESH_TOKEN ${CB}
+                GDRIVE_FOLDER_ID: ${D}${OB} secrets.${secret_name} ${CB}
+                TELEGRAM_API_REPORT_TOKEN: ${D}${OB} secrets.TELEGRAM_API_REPORT_TOKEN ${CB}
+                TELEGRAM_API_REPORT_CHAT_ID: ${D}${OB} secrets.TELEGRAM_API_REPORT_CHAT_ID ${CB}
+                VIDEO_LANG: ${D}${OB} inputs.language ${CB}
               steps:
                 - name: 📥 Checkout
                   uses: actions/checkout@v4
@@ -444,7 +447,7 @@ jobs:
                   if: always()
                   uses: actions/upload-artifact@v4
                   with:
-                    name: sawajstudio-${kind}-video-\${OPEN_EXPR} github.run_id \${CLOSE_EXPR}
+                    name: sawajstudio-${kind}-video-${D}${OB} github.run_id ${CB}
                     path: /tmp/sawaj_out/${kind}/*.mp4
                     if-no-files-found: warn
                     retention-days: 14
@@ -482,33 +485,40 @@ jobs:
           python3 -m compileall -q Video_generator
           echo "✅ Python compile OK"
 
-          echo "📄 Validating workflow YAML..."
+          echo "📄 Validating workflow YAML and expressions..."
           pip install -q pyyaml
           python3 - <<'PY'
           import glob, sys, yaml
+
+          D = chr(36)
+          OB = "{{"
+          CB = "}}"
+          OPEN = D + OB
+
           errors = []
-          for f in sorted(glob.glob('.github/workflows/*.yml')):
+          for f in sorted(glob.glob(".github/workflows/*.yml")):
+              text = open(f, encoding="utf-8").read()
               try:
-                  yaml.safe_load(open(f))
-                  print(f"✅ {f}")
+                  yaml.safe_load(text)
+                  print(f"✅ YAML valid: {f}")
               except Exception as e:
                   errors.append(f"{f}: {e}")
+                  continue
+              # Check child workflows have balanced expressions
+              if any(x in f for x in ["Long video.yml", "Short video.yml", "Story video.yml"]):
+                  n_open = text.count(OPEN)
+                  n_close = text.count(CB)
+                  if n_open == 0 or n_open != n_close:
+                      errors.append(f"{f}: unbalanced expressions open={n_open} close={n_close}")
+                  else:
+                      print(f"✅ Expressions balanced: {f} ({n_open} pairs)")
+
           if errors:
-              print("❌ YAML errors:")
+              print("❌ Validation errors:")
               for e in errors:
-                  print(f"  - {e}")
+                  print("  -", e)
               sys.exit(1)
           PY
-
-          echo "🔎 Sanity check: generated workflows must NOT contain literal \${{"
-          for f in .github/workflows/Long\ video.yml .github/workflows/Short\ video.yml .github/workflows/Story\ video.yml; do
-            if grep -q '\${{' "$f"; then
-              echo "❌ $f contains literal \${{ — escaping bug!"
-              exit 1
-            else
-              echo "✅ $f is clean"
-            fi
-          done
 
       - name: 📤 Upload generated files as artifact
         if: always()
@@ -538,7 +548,7 @@ jobs:
 
           if git diff --cached --quiet; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
-            echo "ℹ️  No changes to commit"
+            echo "ℹ️ No changes to commit"
             exit 0
           fi
 
@@ -551,7 +561,7 @@ jobs:
               echo "✅ Push succeeded"
               exit 0
             fi
-            echo "⚠️  Push failed, syncing with remote..."
+            echo "⚠️ Push failed, syncing with remote..."
             git fetch origin "${TARGET_BRANCH}" || true
             git pull --rebase origin "${TARGET_BRANCH}" || true
             sleep 5
@@ -565,7 +575,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "${TELEGRAM_API_REPORT_TOKEN:-}" ] || [ -z "${TELEGRAM_API_REPORT_CHAT_ID:-}" ]; then
-            echo "ℹ️  Telegram secrets not configured, skipping."
+            echo "ℹ️ Telegram secrets not configured, skipping."
             exit 0
           fi
 
@@ -597,4 +607,4 @@ jobs:
             --data-urlencode "parse_mode=Markdown" \
             --data-urlencode "disable_web_page_preview=true" >/dev/null \
             && echo "✅ Telegram notification sent" \
-            || echo "⚠️  Telegram notification failed (non-fatal)"
+            || echo "⚠️ Telegram notification failed (non-fatal)"
