@@ -1,77 +1,117 @@
-name: Export Repo to Single TXT
+name: Repo Dump to Telegram
 
 on:
   workflow_dispatch:
+    inputs:
+      max_file_kb:
+        description: "Skip files larger than this size (KB)"
+        required: false
+        default: "512"
+
+permissions:
+  contents: read
 
 jobs:
-  export:
+  dump-and-send:
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-
-      - name: Combine repo files into a single txt file
-        run: |
-          OUTPUT_FILE="repo_dump.txt"
-          rm -f "$OUTPUT_FILE"
-
-          echo "=== REPOSITORY FILE STRUCTURE ===" >> "$OUTPUT_FILE"
-          find . -not -path '*/.git/*' -not -name "$OUTPUT_FILE" | sort >> "$OUTPUT_FILE"
-          echo -e "\n\n=== FILE CONTENTS ===" >> "$OUTPUT_FILE"
-
-          find . -type f -not -path '*/.git/*' -not -name "$OUTPUT_FILE" | sort | while read -r file; do
-            echo -e "\n--------------------------------------------------" >> "$OUTPUT_FILE"
-            echo "FILE: $file" >> "$OUTPUT_FILE"
-            echo "--------------------------------------------------" >> "$OUTPUT_FILE"
-            if file "$file" | grep -q "text"; then
-              cat "$file" >> "$OUTPUT_FILE"
-            else
-              echo "[Binary or non-text file skipped]" >> "$OUTPUT_FILE"
-            fi
-            echo "" >> "$OUTPUT_FILE"
-          done
-
-      - name: Add Secrets to txt file
-        env:
-          ANGES_API_KEY: ${{ secrets.ANGES_API_KEY }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          COHERE_API_KEY: ${{ secrets.COHERE_API_KEY }}
-          COVERR_API_KEY: ${{ secrets.COVERR_API_KEY }}
-          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
-          FINAL_VIDEOS_GDRIVE_F_LONG_VIDEOS_ID: ${{ secrets.FINAL_VIDEOS_GDRIVE_F_LONG_VIDEOS_ID }}
-          FINAL_VIDEOS_GDRIVE_F_SHORT_VIDEOS_ID: ${{ secrets.FINAL_VIDEOS_GDRIVE_F_SHORT_VIDEOS_ID }}
-          FINAL_VIDEOS_GDRIVE_F_STORY_VIDEOS_ID: ${{ secrets.FINAL_VIDEOS_GDRIVE_F_STORY_VIDEOS_ID }}
-          FREESOUND_API_KEY: ${{ secrets.FREESOUND_API_KEY }}
-          GDRIVE_CLIENT_ID: ${{ secrets.GDRIVE_CLIENT_ID }}
-          GDRIVE_CLIENT_SECRET: ${{ secrets.GDRIVE_CLIENT_SECRET }}
-          GDRIVE_REFRESH_TOKEN: ${{ secrets.GDRIVE_REFRESH_TOKEN }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
-          MAGICHOUR_API_KEY: ${{ secrets.MAGICHOUR_API_KEY }}
-          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
-          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-          PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
-          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
-          POLLINATIONS_API_KEY: ${{ secrets.POLLINATIONS_API_KEY }}
-          QF_CLIENT_ID: ${{ secrets.QF_CLIENT_ID }}
-          QF_CLIENT_SECRET: ${{ secrets.QF_CLIENT_SECRET }}
-          QF_ENV: ${{ secrets.QF_ENV }}
-          TANVO_API_KEY: ${{ secrets.TANVO_API_KEY }}
-          TELEGRAM_API_REPORT_CHAT_ID: ${{ secrets.TELEGRAM_API_REPORT_CHAT_ID }}
-          TELEGRAM_API_REPORT_TOKEN: ${{ secrets.TELEGRAM_API_REPORT_TOKEN }}
-          TOKEN_GITHUB: ${{ secrets.TOKEN_GITHUB }}
-          UMMAH_API_KEY: ${{ secrets.UMMAH_API_KEY }}
-          VIDEO_RENDER_GDRIVE_F_CTA_VIDEOS_ID: ${{ secrets.VIDEO_RENDER_GDRIVE_F_CTA_VIDEOS_ID }}
-          VIDEO_RENDER_GDRIVE_F_INTRO_VIDEOS_ID: ${{ secrets.VIDEO_RENDER_GDRIVE_F_INTRO_VIDEOS_ID }}
-          VIDEO_RENDER_GDRIVE_F_OUTRO_VIDEOS_ID: ${{ secrets.VIDEO_RENDER_GDRIVE_F_OUTRO_VIDEOS_ID }}
-        run: |
-          echo -e "\n\n=== REPOSITORY SECRETS ===" >> repo_dump.txt
-          env | grep -E '^(ANGES_|CLOUDFLARE_|COHERE_|COVERR_|ELEVENLABS_|FINAL_VIDEOS_|FREESOUND_|GDRIVE_|GEMINI_|GROQ_|MAGICHOUR_|NVIDIA_|OPENROUTER_|PEXELS_|PIXABAY_|POLLINATIONS_|QF_|TANVO_|TELEGRAM_|TOKEN_GITHUB|UMMAH_|VIDEO_RENDER_)' | sort >> repo_dump.txt
-
-      - name: Upload repo_dump.txt as Artifact
-        uses: actions/upload-artifact@v4
         with:
-          name: repo-backup-txt
-          path: repo_dump.txt
+          fetch-depth: 0
+
+      - name: Create single TXT dump of repository
+        id: dump
+        shell: bash
+        run: |
+          set -euo pipefail
+          OUT_FILE="repo_full_dump.txt"
+          MAX_BYTES=$(( ${{ inputs.max_file_kb || 512 }} * 1024 ))
+
+          {
+            echo "=========================================="
+            echo "REPOSITORY: ${GITHUB_REPOSITORY}"
+            echo "REF: ${GITHUB_REF}"
+            echo "COMMIT: ${GITHUB_SHA}"
+            echo "GENERATED_UTC: $(date -u '+%Y-%m-%d %H:%M:%S')"
+            echo "=========================================="
+            echo ""
+            echo "--- DIRECTORY TREE ---"
+            find . \
+              -path './.git' -prune -o \
+              -path './node_modules' -prune -o \
+              -path './__pycache__' -prune -o \
+              -path './.venv' -prune -o \
+              -path './venv' -prune -o \
+              -print | sort
+            echo ""
+            echo "--- GIT LOG (LAST 20) ---"
+            git log -n 20 --oneline || true
+            echo ""
+          } > "$OUT_FILE"
+
+          while IFS= read -r -d '' file; do
+            rel="${file#./}"
+            case "$rel" in
+              .git/*|node_modules/*|__pycache__/*|.venv/*|venv/*|"$OUT_FILE")
+                continue
+                ;;
+            esac
+
+            size=$(stat -c%s "$file" 2>/dev/null || echo 0)
+            if [ "$size" -gt "$MAX_BYTES" ]; then
+              {
+                echo "=========================================="
+                echo "FILE: $rel (SKIPPED: ${size} bytes > ${MAX_BYTES} bytes)"
+                echo "=========================================="
+                echo ""
+              } >> "$OUT_FILE"
+              continue
+            fi
+
+            if grep -Iq . "$file" 2>/dev/null; then
+              {
+                echo "=========================================="
+                echo "FILE: $rel (${size} bytes)"
+                echo "=========================================="
+                cat "$file"
+                echo ""
+                echo ""
+              } >> "$OUT_FILE"
+            else
+              {
+                echo "=========================================="
+                echo "FILE: $rel (BINARY SKIPPED: ${size} bytes)"
+                echo "=========================================="
+                echo ""
+              } >> "$OUT_FILE"
+            fi
+          done < <(find . -type f -print0 | sort -z)
+
+          echo "dump_path=$OUT_FILE" >> "$GITHUB_OUTPUT"
+          ls -lh "$OUT_FILE"
+
+      - name: Send TXT document to Telegram
+        env:
+          BOT_TOKEN: ${{ secrets.TELEGRAM_API_REPORT_TOKEN }}
+          CHAT_ID: ${{ secrets.TELEGRAM_API_REPORT_CHAT_ID }}
+        run: |
+          set -euo pipefail
+          FILE="repo_full_dump.txt"
+          SIZE=$(stat -c%s "$FILE")
+          CAPTION="Repo dump: ${GITHUB_REPOSITORY} (${GITHUB_SHA:0:7})"
+
+          # Telegram Bot API sendDocument limit is ~50MB; zip if larger
+          if [ "$SIZE" -gt 49000000 ]; then
+            zip -9 "${FILE}.zip" "$FILE"
+            SEND_FILE="${FILE}.zip"
+          else
+            SEND_FILE="$FILE"
+          fi
+
+          curl -sS -X POST "https://api.telegram.org/bot${BOT_TOKEN}/sendDocument" \
+            -F "chat_id=${CHAT_ID}" \
+            -F "caption=${CAPTION}" \
+            -F "document=@${SEND_FILE}" | tee telegram_response.json
+
+          grep -q '"ok":true' telegram_response.json
