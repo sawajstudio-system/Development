@@ -1,117 +1,628 @@
-name: Repo Dump to Telegram
+name: Setup Video_generator Structure
 
 on:
   workflow_dispatch:
     inputs:
-      max_file_kb:
-        description: "Skip files larger than this size (KB)"
+      target_branch:
+        description: "Branch to commit Video_generator files to"
         required: false
-        default: "512"
+        default: "main"
+      overwrite_existing:
+        description: "Overwrite existing Python files inside Video_generator/"
+        required: false
+        default: "true"
+        type: choice
+        options:
+          - "true"
+          - "false"
+      notify_telegram:
+        description: "Send setup summary to Telegram"
+        required: false
+        default: "true"
+        type: choice
+        options:
+          - "true"
+          - "false"
 
 permissions:
-  contents: read
+  contents: write
+
+concurrency:
+  group: setup-video-generator-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  dump-and-send:
+  scaffold:
     runs-on: ubuntu-latest
+    env:
+      OVERWRITE_EXISTING: ${{ inputs.overwrite_existing }}
+      NOTIFY_TELEGRAM: ${{ inputs.notify_telegram }}
+      TELEGRAM_API_REPORT_TOKEN: ${{ secrets.TELEGRAM_API_REPORT_TOKEN }}
+      TELEGRAM_API_REPORT_CHAT_ID: ${{ secrets.TELEGRAM_API_REPORT_CHAT_ID }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          ref: ${{ inputs.target_branch }}
+          token: ${{ secrets.TOKEN_GITHUB }}
 
-      - name: Create single TXT dump of repository
-        id: dump
+      - name: Create upgraded Video_generator structure (preserving assets/)
         shell: bash
         run: |
           set -euo pipefail
-          OUT_FILE="repo_full_dump.txt"
-          MAX_BYTES=$(( ${{ inputs.max_file_kb || 512 }} * 1024 ))
 
-          {
-            echo "=========================================="
-            echo "REPOSITORY: ${GITHUB_REPOSITORY}"
-            echo "REF: ${GITHUB_REF}"
-            echo "COMMIT: ${GITHUB_SHA}"
-            echo "GENERATED_UTC: $(date -u '+%Y-%m-%d %H:%M:%S')"
-            echo "=========================================="
-            echo ""
-            echo "--- DIRECTORY TREE ---"
-            find . \
-              -path './.git' -prune -o \
-              -path './node_modules' -prune -o \
-              -path './__pycache__' -prune -o \
-              -path './.venv' -prune -o \
-              -path './venv' -prune -o \
-              -print | sort
-            echo ""
-            echo "--- GIT LOG (LAST 20) ---"
-            git log -n 20 --oneline || true
-            echo ""
-          } > "$OUT_FILE"
+          mkdir -p Video_generator/modules Video_generator/pipelines
 
-          while IFS= read -r -d '' file; do
-            rel="${file#./}"
-            case "$rel" in
-              .git/*|node_modules/*|__pycache__/*|.venv/*|venv/*|"$OUT_FILE")
-                continue
-                ;;
-            esac
-
-            size=$(stat -c%s "$file" 2>/dev/null || echo 0)
-            if [ "$size" -gt "$MAX_BYTES" ]; then
-              {
-                echo "=========================================="
-                echo "FILE: $rel (SKIPPED: ${size} bytes > ${MAX_BYTES} bytes)"
-                echo "=========================================="
-                echo ""
-              } >> "$OUT_FILE"
-              continue
+          write_file() {
+            local target="$1"
+            if [ -f "$target" ] && [ "${OVERWRITE_EXISTING}" != "true" ]; then
+              echo "Skipping existing: $target"
+              return 0
             fi
+            cat > "$target"
+            echo "Wrote: $target"
+          }
 
-            if grep -Iq . "$file" 2>/dev/null; then
-              {
-                echo "=========================================="
-                echo "FILE: $rel (${size} bytes)"
-                echo "=========================================="
-                cat "$file"
-                echo ""
-                echo ""
-              } >> "$OUT_FILE"
-            else
-              {
-                echo "=========================================="
-                echo "FILE: $rel (BINARY SKIPPED: ${size} bytes)"
-                echo "=========================================="
-                echo ""
-              } >> "$OUT_FILE"
-            fi
-          done < <(find . -type f -print0 | sort -z)
+          # config.py (all repository secrets mapped from env)
+          write_file Video_generator/config.py <<'EOF'
+import os
+from pathlib import Path
 
-          echo "dump_path=$OUT_FILE" >> "$GITHUB_OUTPUT"
-          ls -lh "$OUT_FILE"
+BASE_DIR = Path(__file__).resolve().parent
+ASSETS_DIR = BASE_DIR / "assets"
+TMP_OUT_DIR = Path(os.getenv("SAWAJ_OUT_DIR", "/tmp/sawaj_out"))
 
-      - name: Send TXT document to Telegram
-        env:
-          BOT_TOKEN: ${{ secrets.TELEGRAM_API_REPORT_TOKEN }}
-          CHAT_ID: ${{ secrets.TELEGRAM_API_REPORT_CHAT_ID }}
+# AI & LLM APIs
+ANGES_API_KEY = os.getenv("ANGES_API_KEY", "").strip()
+COHERE_API_KEY = os.getenv("COHERE_API_KEY", "").strip()
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
+GROQ_API_KEY = os.getenv("GROQ_API_KEY", "").strip()
+NVIDIA_API_KEY = os.getenv("NVIDIA_API_KEY", "").strip()
+OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "").strip()
+POLLINATIONS_API_KEY = os.getenv("POLLINATIONS_API_KEY", "").strip()
+TANVO_API_KEY = os.getenv("TANVO_API_KEY", "").strip()
+MAGICHHOUR_API_KEY = os.getenv("MAGICHHOUR_API_KEY", "").strip()
+
+# Hadees / Islamic APIs
+UMMAH_API_KEY = os.getenv("UMMAH_API_KEY", "").strip()
+
+# Audio, Voice & Stock Media
+COVERR_API_KEY = os.getenv("COVERR_API_KEY", "").strip()
+ELEVENLABS_API_KEY = os.getenv("ELEVENLABS_API_KEY", "").strip()
+FREESOUND_API_KEY = os.getenv("FREESOUND_API_KEY", "").strip()
+PEXELS_API_KEY = os.getenv("PEXELS_API_KEY", "").strip()
+PIXABAY_API_KEY = os.getenv("PIXABAY_API_KEY", "").strip()
+
+# Cloudflare
+CLOUDFLARE_ACCOUNT_ID = os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip()
+CLOUDFLARE_API_TOKEN = os.getenv("CLOUDFLARE_API_TOKEN", "").strip()
+
+# Google Drive OAuth & Folders
+GDRIVE_CLIENT_ID = os.getenv("GDRIVE_CLIENT_ID", "").strip()
+GDRIVE_CLIENT_SECRET = os.getenv("GDRIVE_CLIENT_SECRET", "").strip()
+GDRIVE_REFRESH_TOKEN = os.getenv("GDRIVE_REFRESH_TOKEN", "").strip()
+
+FINAL_VIDEOS_GDRIVE_F_LONG_VIDEOS_ID = os.getenv("FINAL_VIDEOS_GDRIVE_F_LONG_VIDEOS_ID", "").strip()
+FINAL_VIDEOS_GDRIVE_F_SHORT_VIDEOS_ID = os.getenv("FINAL_VIDEOS_GDRIVE_F_SHORT_VIDEOS_ID", "").strip()
+FINAL_VIDEOS_GDRIVE_F_STORY_VIDEOS_ID = os.getenv("FINAL_VIDEOS_GDRIVE_F_STORY_VIDEOS_ID", "").strip()
+
+VIDEO_RENDER_GDRIVE_F_CTA_VIDEOS_ID = os.getenv("VIDEO_RENDER_GDRIVE_F_CTA_VIDEOS_ID", "").strip()
+VIDEO_RENDER_GDRIVE_F_INTRO_VIDEOS_ID = os.getenv("VIDEO_RENDER_GDRIVE_F_INTRO_VIDEOS_ID", "").strip()
+VIDEO_RENDER_GDRIVE_F_OUTRO_VIDEOS_ID = os.getenv("VIDEO_RENDER_GDRIVE_F_OUTRO_VIDEOS_ID", "").strip()
+
+# QF / Auth & GitHub
+QF_CLIENT_ID = os.getenv("QF_CLIENT_ID", "").strip()
+QF_CLIENT_SECRET = os.getenv("QF_CLIENT_SECRET", "").strip()
+QF_ENV = os.getenv("QF_ENV", "").strip()
+TOKEN_GITHUB = os.getenv("TOKEN_GITHUB", "").strip()
+
+# Telegram Reporting
+TELEGRAM_API_REPORT_CHAT_ID = os.getenv("TELEGRAM_API_REPORT_CHAT_ID", "").strip()
+TELEGRAM_API_REPORT_TOKEN = os.getenv("TELEGRAM_API_REPORT_TOKEN", "").strip()
+
+# Defaults
+BRAND_TEXT = os.getenv("BRAND_TEXT", "Sawajstudio").strip()
+VIDEO_LANG = os.getenv("VIDEO_LANG", "urdu-hindi").strip()
+HADEES_COUNT = int(os.getenv("HADEES_COUNT", "5") or "5")
+LOCKED_FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+EOF
+
+          # main.py
+          write_file Video_generator/main.py <<'EOF'
+import argparse
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from pipelines.long_hadees_video import run as run_long
+from pipelines.short_hadees_video import run as run_short
+from pipelines.story_hadees_video import run as run_story
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Sawajstudio Hadees Video Generator")
+    parser.add_argument(
+        "--type",
+        choices=["short", "long", "story"],
+        required=True,
+        help="Video format to generate",
+    )
+    args = parser.parse_args()
+
+    if args.type == "short":
+        run_short()
+    elif args.type == "long":
+        run_long()
+    elif args.type == "story":
+        run_story()
+
+
+if __name__ == "__main__":
+    main()
+EOF
+
+          # requirements.txt
+          write_file Video_generator/requirements.txt <<'EOF'
+requests>=2.31.0
+edge-tts>=6.1.0
+EOF
+
+          # modules/__init__.py
+          write_file Video_generator/modules/__init__.py <<'EOF'
+from .audio_generator import generate_audio
+from .cta import build_cta
+from .hadees_fetching import fetch_hadees
+from .intro import build_intro
+from .outro import build_outro
+from .video_fetching import fetch_background_video
+
+__all__ = [
+    "generate_audio",
+    "build_cta",
+    "fetch_hadees",
+    "build_intro",
+    "build_outro",
+    "fetch_background_video",
+]
+EOF
+
+          # modules/hadees_fetching.py
+          write_file Video_generator/modules/hadees_fetching.py <<'EOF'
+import random
+import requests
+import config
+
+FALLBACK_HADEES = [
+    {
+        "text": "Actions are judged by intentions, and every person will have what they intended.",
+        "source": "Sahih al-Bukhari 1",
+    },
+    {
+        "text": "The best among you are those who have the best manners and character.",
+        "source": "Sahih al-Bukhari 6029",
+    },
+    {
+        "text": "Speak good or remain silent.",
+        "source": "Sahih al-Bukhari 6018",
+    },
+]
+
+
+def _ask_llm(prompt: str) -> str:
+    providers = [
+        (
+            "gemini",
+            lambda: requests.post(
+                f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={config.GEMINI_API_KEY}",
+                json={"contents": [{"parts": [{"text": prompt}]}]},
+                timeout=20,
+            ) if config.GEMINI_API_KEY else None,
+            lambda d: d["candidates"][0]["content"]["parts"][0]["text"],
+        ),
+        (
+            "groq",
+            lambda: requests.post(
+                "https://api.groq.com/openai/v1/chat/completions",
+                headers={"Authorization": f"Bearer {config.GROQ_API_KEY}"},
+                json={
+                    "model": "llama-3.1-8b-instant",
+                    "messages": [{"role": "user", "content": prompt}],
+                    "max_tokens": 250,
+                },
+                timeout=20,
+            ) if config.GROQ_API_KEY else None,
+            lambda d: d["choices"][0]["message"]["content"],
+        ),
+        (
+            "openrouter",
+            lambda: requests.post(
+                "https://openrouter.ai/api/v1/chat/completions",
+                headers={"Authorization": f"Bearer {config.OPENROUTER_API_KEY}"},
+                json={
+                    "model": "meta-llama/llama-3.1-8b-instruct:free",
+                    "messages": [{"role": "user", "content": prompt}],
+                    "max_tokens": 250,
+                },
+                timeout=20,
+            ) if config.OPENROUTER_API_KEY else None,
+            lambda d: d["choices"][0]["message"]["content"],
+        ),
+    ]
+    for name, call, parse in providers:
+        try:
+            resp = call()
+            if resp and resp.ok:
+                txt = (parse(resp.json()) or "").strip()
+                if txt:
+                    return txt
+        except Exception:
+            continue
+    return ""
+
+
+def fetch_hadees(count: int = 1, lang: str = "urdu-hindi") -> list[dict]:
+    items = []
+    if count == 1 and (config.GEMINI_API_KEY or config.GROQ_API_KEY or config.OPENROUTER_API_KEY):
+        prompt = (
+            f"Give one authentic short Hadees quote and its reference in {lang} style "
+            "as two lines: TEXT: ... and SOURCE: .... No markdown."
+        )
+        raw = _ask_llm(prompt)
+        if raw:
+            lines = [ln.strip() for ln in raw.splitlines() if ln.strip()]
+            text = lines[0].replace("TEXT:", "").strip()
+            source = lines[1].replace("SOURCE:", "").strip() if len(lines) > 1 else "Authentic Hadees"
+            return [{"text": text[:280], "source": source[:80]}]
+
+    pool = FALLBACK_HADEES[:]
+    random.shuffle(pool)
+    for i in range(max(1, count)):
+        base = pool[i % len(pool)]
+        items.append(dict(base))
+    return items
+EOF
+
+          # modules/audio_generator.py
+          write_file Video_generator/modules/audio_generator.py <<'EOF'
+import subprocess
+from pathlib import Path
+import requests
+import config
+
+
+def generate_audio(text: str, out_path: str, voice: str = "en-IN-PrabhatNeural") -> str:
+    target = Path(out_path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+
+    if config.ELEVENLABS_API_KEY:
+        try:
+            resp = requests.post(
+                "https://api.elevenlabs.io/v1/text-to-speech/21m00Tcm4TlvDq8ikWAM",
+                headers={
+                    "xi-api-key": config.ELEVENLABS_API_KEY,
+                    "Content-Type": "application/json",
+                },
+                json={"text": text, "model_id": "eleven_multilingual_v2"},
+                timeout=60,
+            )
+            if resp.ok and len(resp.content) > 1024:
+                target.write_bytes(resp.content)
+                return str(target)
+        except Exception:
+            pass
+
+    try:
+        subprocess.run(
+            ["edge-tts", "--voice", voice, "--text", text, "--write-media", str(target)],
+            check=True,
+            timeout=60,
+        )
+        if target.exists() and target.stat().st_size > 512:
+            return str(target)
+    except Exception:
+        pass
+
+    subprocess.run(
+        [
+            "ffmpeg", "-y", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo",
+            "-t", "6", str(target),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    return str(target)
+EOF
+
+          # modules/video_fetching.py
+          write_file Video_generator/modules/video_fetching.py <<'EOF'
+import random
+import subprocess
+from pathlib import Path
+import requests
+import config
+
+BANNED = (
+    "face", "person", "people", "human", "man", "woman", "girl", "boy",
+    "portrait", "selfie", "model", "couple", "crowd", "child", "kid",
+)
+
+
+def _is_faceless(blob: str) -> bool:
+    low = (blob or "").lower()
+    return not any(w in low for w in BANNED)
+
+
+def fetch_background_video(query: str, out_path: str, width: int = 1080, height: int = 1920, duration: int = 8) -> str:
+    target = Path(out_path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+
+    if config.PEXELS_API_KEY:
+        try:
+            resp = requests.get(
+                "https://api.pexels.com/videos/search",
+                headers={"Authorization": config.PEXELS_API_KEY},
+                params={"query": query, "per_page": 15, "orientation": "portrait" if height > width else "landscape"},
+                timeout=25,
+            )
+            if resp.ok:
+                vids = [v for v in resp.json().get("videos", []) if _is_faceless(v.get("url", ""))]
+                if vids:
+                    chosen = random.choice(vids)
+                    files = sorted(chosen.get("video_files", []), key=lambda x: x.get("height", 0), reverse=True)
+                    if files:
+                        dl = requests.get(files[0]["link"], timeout=90)
+                        if dl.ok and len(dl.content) > 10000:
+                            target.write_bytes(dl.content)
+                            return str(target)
+        except Exception:
+            pass
+
+    if config.PIXABAY_API_KEY:
+        try:
+            resp = requests.get(
+                "https://pixabay.com/api/videos/",
+                params={"key": config.PIXABAY_API_KEY, "q": query, "per_page": 15},
+                timeout=25,
+            )
+            if resp.ok:
+                hits = [h for h in resp.json().get("hits", []) if _is_faceless(h.get("tags", ""))]
+                if hits:
+                    vids = random.choice(hits).get("videos", {})
+                    url = ((vids.get("large") or vids.get("medium") or vids.get("small") or {}).get("url") or "")
+                    if url:
+                        dl = requests.get(url, timeout=90)
+                        if dl.ok and len(dl.content) > 10000:
+                            target.write_bytes(dl.content)
+                            return str(target)
+        except Exception:
+            pass
+
+    subprocess.run(
+        [
+            "ffmpeg", "-y", "-f", "lavfi",
+            "-i", f"color=c=0x090d16:s={width}x{height}:r=30:d={duration}",
+            "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p",
+            str(target),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    return str(target)
+EOF
+
+          # modules/intro.py, cta.py, outro.py (shared FFmpeg card builder)
+          write_file Video_generator/modules/_card_builder.py <<'EOF'
+import subprocess
+from pathlib import Path
+import config
+from modules.audio_generator import generate_audio
+
+
+def build_brand_card(
+    label: str,
+    headline: str,
+    out_path: str,
+    width: int = 1080,
+    height: int = 1920,
+    duration: int = 4,
+) -> str:
+    out = Path(out_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    audio_path = out.with_suffix(".mp3")
+    generate_audio(f"{config.BRAND_TEXT}. {headline}", str(audio_path))
+
+    font_opt = f"fontfile={config.LOCKED_FONT}" if Path(config.LOCKED_FONT).exists() else "font=DejaVu Sans"
+    brand_txt = out.with_suffix(".brand.txt")
+    line_txt = out.with_suffix(".line.txt")
+    brand_txt.write_text(config.BRAND_TEXT, encoding="utf-8")
+    line_txt.write_text(headline[:48], encoding="utf-8")
+
+    vf = (
+        f"color=c=0x090d16:s={width}x{height}:r=30:d={duration},"
+        f"drawtext={font_opt}:textfile={brand_txt}:expansion=none:fontcolor=0xFFF8E7:fontsize=96:x=(w-text_w)/2:y=(h-text_h)/2-90,"
+        f"drawtext={font_opt}:textfile={line_txt}:expansion=none:fontcolor=0xFFD166:fontsize=42:x=(w-text_w)/2:y=(h-text_h)/2+45,"
+        f"format=yuv420p"
+    )
+    subprocess.run(
+        [
+            "ffmpeg", "-y",
+            "-vf", vf,
+            "-i", str(audio_path),
+            "-t", str(duration),
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "22",
+            "-c:a", "aac", "-b:a", "128k",
+            str(out),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    return str(out)
+EOF
+
+          write_file Video_generator/modules/intro.py <<'EOF'
+from modules._card_builder import build_brand_card
+
+
+def build_intro(out_path: str, width: int = 1080, height: int = 1920, duration: int = 4) -> str:
+    return build_brand_card("intro", "ORIGINALS REDEFINED", out_path, width, height, duration)
+EOF
+
+          write_file Video_generator/modules/cta.py <<'EOF'
+from modules._card_builder import build_brand_card
+
+
+def build_cta(out_path: str, width: int = 1080, height: int = 1920, duration: int = 4) -> str:
+    return build_brand_card("cta", "SUBSCRIBE FOR MORE", out_path, width, height, duration)
+EOF
+
+          write_file Video_generator/modules/outro.py <<'EOF'
+from modules._card_builder import build_brand_card
+
+
+def build_outro(out_path: str, width: int = 1080, height: int = 1920, duration: int = 4) -> str:
+    return build_brand_card("outro", "UNTIL NEXT FRAME", out_path, width, height, duration)
+EOF
+
+          # pipelines/_runner.py
+          write_file Video_generator/pipelines/_runner.py <<'EOF'
+import subprocess
+import time
+from pathlib import Path
+import config
+from modules.audio_generator import generate_audio
+from modules.cta import build_cta
+from modules.hadees_fetching import fetch_hadees
+from modules.intro import build_intro
+from modules.outro import build_outro
+from modules.video_fetching import fetch_background_video
+
+
+def render_hadees_pipeline(
+    kind: str,
+    width: int,
+    height: int,
+    count: int = 1,
+    include_cta: bool = True,
+) -> Path:
+    run_id = int(time.time())
+    work_dir = config.TMP_OUT_DIR / "_work" / f"{kind}_{run_id}"
+    out_dir = config.TMP_OUT_DIR / kind
+    work_dir.mkdir(parents=True, exist_ok=True)
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    quotes = fetch_hadees(count=count, lang=config.VIDEO_LANG)
+    clips = []
+
+    clips.append(Path(build_intro(str(work_dir / "01_intro.mp4"), width, height, duration=3)))
+
+    for idx, q in enumerate(quotes, 1):
+        seg_dur = 10 if kind == "long" else 8
+        bg_path = fetch_background_video("abstract dark golden light no people", str(work_dir / f"bg_{idx}.mp4"), width, height, seg_dur)
+        vo_path = generate_audio(f"{q['text']} — {q['source']}", str(work_dir / f"vo_{idx}.mp3"))
+        txt_file = work_dir / f"quote_{idx}.txt"
+        txt_file.write_text(f"{q['text']}\n\n{q['source']}", encoding="utf-8")
+
+        font_opt = f"fontfile={config.LOCKED_FONT}" if Path(config.LOCKED_FONT).exists() else "font=DejaVu Sans"
+        seg_out = work_dir / f"02_seg_{idx}.mp4"
+        vf = (
+            f"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},"
+            f"eq=brightness=-0.22,fps=30,"
+            f"drawtext={font_opt}:textfile={txt_file}:expansion=none:fontcolor=0xFFF8E7:fontsize=40:"
+            f"x=(w-text_w)/2:y=(h-text_h)/2:box=1:boxcolor=black@0.45:boxborderw=24,format=yuv420p"
+        )
+        subprocess.run(
+            [
+                "ffmpeg", "-y", "-stream_loop", "-1", "-i", bg_path, "-i", vo_path,
+                "-vf", vf, "-shortest", "-c:v", "libx264", "-preset", "veryfast", "-crf", "22",
+                "-c:a", "aac", "-b:a", "128k", str(seg_out),
+            ],
+            check=True,
+            capture_output=True,
+        )
+        clips.append(seg_out)
+
+    if include_cta:
+        clips.append(Path(build_cta(str(work_dir / "03_cta.mp4"), width, height, duration=3)))
+    clips.append(Path(build_outro(str(work_dir / "04_outro.mp4"), width, height, duration=3)))
+
+    concat_list = work_dir / "concat.txt"
+    concat_list.write_text("\n".join(f"file '{c.resolve()}'" for c in clips) + "\n", encoding="utf-8")
+
+    final_mp4 = out_dir / f"Sawajstudio_{kind}_{run_id}.mp4"
+    subprocess.run(
+        [
+            "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat_list),
+            "-c", "copy", str(final_mp4),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    print(f"Generated {kind} video: {final_mp4}")
+    return final_mp4
+EOF
+
+          write_file Video_generator/pipelines/short_hadees_video.py <<'EOF'
+from pipelines._runner import render_hadees_pipeline
+
+
+def run():
+    return render_hadees_pipeline(kind="short", width=1080, height=1920, count=1, include_cta=True)
+EOF
+
+          write_file Video_generator/pipelines/story_hadees_video.py <<'EOF'
+from pipelines._runner import render_hadees_pipeline
+
+
+def run():
+    return render_hadees_pipeline(kind="story", width=1080, height=1920, count=1, include_cta=False)
+EOF
+
+          write_file Video_generator/pipelines/long_hadees_video.py <<'EOF'
+import os
+from pipelines._runner import render_hadees_pipeline
+
+
+def run():
+    count = int(os.getenv("HADEES_COUNT", "5") or "5")
+    return render_hadees_pipeline(kind="long", width=1920, height=1080, count=count, include_cta=True)
+EOF
+
+          # pipelines/__init__.py
+          write_file Video_generator/pipelines/__init__.py <<'EOF'
+from .long_hadees_video import run as run_long
+from .short_hadees_video import run as run_short
+from .story_hadees_video import run as run_story
+
+__all__ = ["run_long", "run_short", "run_story"]
+EOF
+
+      - name: Commit and push upgraded files
+        id: git_push
         run: |
           set -euo pipefail
-          FILE="repo_full_dump.txt"
-          SIZE=$(stat -c%s "$FILE")
-          CAPTION="Repo dump: ${GITHUB_REPOSITORY} (${GITHUB_SHA:0:7})"
-
-          # Telegram Bot API sendDocument limit is ~50MB; zip if larger
-          if [ "$SIZE" -gt 49000000 ]; then
-            zip -9 "${FILE}.zip" "$FILE"
-            SEND_FILE="${FILE}.zip"
-          else
-            SEND_FILE="$FILE"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Video_generator/
+          if git diff --cached --quiet; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "No new changes to commit."
+            exit 0
           fi
+          git commit -m "feat(video_generator): upgrade modules and pipelines"
+          git push
+          echo "changed=true" >> "$GITHUB_OUTPUT"
 
-          curl -sS -X POST "https://api.telegram.org/bot${BOT_TOKEN}/sendDocument" \
-            -F "chat_id=${CHAT_ID}" \
-            -F "caption=${CAPTION}" \
-            -F "document=@${SEND_FILE}" | tee telegram_response.json
-
-          grep -q '"ok":true' telegram_response.json
+      - name: Notify Telegram
+        if: always() && env.NOTIFY_TELEGRAM == 'true'
+        run: |
+          set -euo pipefail
+          if [ -z "${TELEGRAM_API_REPORT_TOKEN:-}" ] || [ -z "${TELEGRAM_API_REPORT_CHAT_ID:-}" ]; then
+            exit 0
+          fi
+          MSG="✅ Video_generator upgrade complete on ${{ github.ref }} (changed=${{ steps.git_push.outputs.changed || 'unknown' }})"
+          curl -fsS -X POST "https://api.telegram.org/bot${TELEGRAM_API_REPORT_TOKEN}/sendMessage" \
+            -d "chat_id=${TELEGRAM_API_REPORT_CHAT_ID}" \
+            --data-urlencode "text=${MSG}" >/dev/null || true
