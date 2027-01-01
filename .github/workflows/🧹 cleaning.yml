@@ -7,28 +7,28 @@ on:
         description: "main"
         type: boolean
         default: false
-      INTRO_VIDEO_branch_factory:
-        description: "INTRO_VIDEO.branch_factory"
+      intro:
+        description: "intro"
         type: boolean
         default: false
-      CTA_VIDEO_branch_factory:
-        description: "CTA_VIDEO.branch_factory"
+      outro:
+        description: "outro"
         type: boolean
         default: false
-      OUTRO_VIDEO_branch_factory:
-        description: "OUTRO_VIDEO.branch_factory"
+      engage:
+        description: "engage"
         type: boolean
         default: false
-      SHORT_VIDEO_branch_factory:
-        description: "SHORT_VIDEO.branch_factory"
+      story:
+        description: "story"
         type: boolean
         default: false
-      LONG_VIDEO_branch_factory:
-        description: "LONG_VIDEO.branch_factory"
+      short:
+        description: "short"
         type: boolean
         default: false
-      STORY_VIDEO_branch_factory:
-        description: "STORY_VIDEO.branch_factory"
+      long:
+        description: "long"
         type: boolean
         default: false
 
@@ -39,18 +39,18 @@ permissions:
   pull-requests: write
 
 concurrency:
-  group: sawaj-cleaner-Development
+  group: sawaj-cleaner-${{ github.repository }}
   cancel-in-progress: false
 
 jobs:
   clean-branches:
-    name: Clean Ticked Branches
+    name: Clean Ticked Branches (Keep Source)
     runs-on: ubuntu-latest
     timeout-minutes: 180
     env:
-      GH_TOKEN: ${{ secrets.TOKEN_GITHUB }}
+      GH_TOKEN: ${{ secrets.TOKEN_GITHUB || github.token }}
       OWNER: ${{ github.repository_owner }}
-      TARGET_REPO: "Development"
+      TARGET_REPO: ${{ github.event.repository.name }}
       CUSTOM_BRANCHES: ""
       DO_RESET: "true"
       DO_RUNS: "true"
@@ -60,19 +60,19 @@ jobs:
       TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_API_REPORT_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_API_REPORT_CHAT_ID }}
       SEL_MAIN: ${{ inputs.main }}
-      SEL_INTRO: ${{ inputs.INTRO_VIDEO_branch_factory }}
-      SEL_CTA: ${{ inputs.CTA_VIDEO_branch_factory }}
-      SEL_OUTRO: ${{ inputs.OUTRO_VIDEO_branch_factory }}
-      SEL_SHORT: ${{ inputs.SHORT_VIDEO_branch_factory }}
-      SEL_LONG: ${{ inputs.LONG_VIDEO_branch_factory }}
-      SEL_STORY: ${{ inputs.STORY_VIDEO_branch_factory }}
+      SEL_INTRO: ${{ inputs.intro }}
+      SEL_OUTRO: ${{ inputs.outro }}
+      SEL_ENGAGE: ${{ inputs.engage }}
+      SEL_STORY: ${{ inputs.story }}
+      SEL_SHORT: ${{ inputs.short }}
+      SEL_LONG: ${{ inputs.long }}
 
     steps:
       - name: Validate and Init Report
         shell: bash
         run: |
           set -Eeuo pipefail
-          test -n "${GH_TOKEN:-}" || { echo "::error::TOKEN_GITHUB secret missing hai."; exit 1; }
+          test -n "${GH_TOKEN:-}" || { echo "::error::GH_TOKEN missing hai."; exit 1; }
           test -n "${TARGET_REPO:-}" || { echo "::error::TARGET_REPO khali nahi ho sakta."; exit 1; }
 
           REPORT_DIR="$RUNNER_TEMP/sawaj_reset_reports"
@@ -85,21 +85,20 @@ jobs:
             fi
           }
 
-          add_branch "$SEL_MAIN"  "main"
-          add_branch "$SEL_INTRO" "INTRO_VIDEO.branch_factory"
-          add_branch "$SEL_CTA"   "CTA_VIDEO.branch_factory"
-          add_branch "$SEL_OUTRO" "OUTRO_VIDEO.branch_factory"
-          add_branch "$SEL_SHORT" "SHORT_VIDEO.branch_factory"
-          add_branch "$SEL_LONG"  "LONG_VIDEO.branch_factory"
-          add_branch "$SEL_STORY" "STORY_VIDEO.branch_factory"
+          add_branch "$SEL_MAIN"   "main"
+          add_branch "$SEL_INTRO"  "intro"
+          add_branch "$SEL_OUTRO"  "outro"
+          add_branch "$SEL_ENGAGE" "engage"
+          add_branch "$SEL_STORY"  "story"
+          add_branch "$SEL_SHORT"  "short"
+          add_branch "$SEL_LONG"   "long"
 
           if [ -n "${CUSTOM_BRANCHES// }" ]; then
             python3 - <<'PYEOF' "$CUSTOM_BRANCHES" >> "$REPORT_DIR/selected_branches.txt"
           import re, sys
-          raw = sys.argv[1]
-          for item in re.split(r"[,\n\r]+", raw):
+          for item in re.split(r"[,\n\r]+", sys.argv[1]):
               b = item.strip()
-              if b:
+              if b and b != "cta":
                   print(b)
           PYEOF
           fi
@@ -118,9 +117,9 @@ jobs:
 
           echo "GitHub CLI Auth: $(gh api user --jq .login)"
           {
-            echo "SAWAJ STUDIO - BRANCH CLEANER REPORT"
+            echo "SAWAJ STUDIO - BRANCH CLEANER REPORT (SOURCE PROTECTED)"
             echo "Repo: ${OWNER}/${TARGET_REPO}"
-            echo "Auto Mode: reset_history_and_junk=true, delete_workflow_runs=true, delete_comments=true"
+            echo "Auto Mode: reset_history_keep_source=true, delete_workflow_runs=true, delete_comments=true"
             echo "Branches: ${SEL_LIST:-NONE}"
             echo "Started UTC: $(date -u)"
             echo "======================================================"
@@ -128,7 +127,7 @@ jobs:
 
           {
             echo "Sawaj Cleaner (${OWNER}/${TARGET_REPO})"
-            echo "Mode: FULL AUTO (History + Runs + Comments)"
+            echo "Mode: FULL AUTO (Source Safe + History + Runs + Comments)"
             echo "Branches: ${SEL_LIST:-NONE}"
           } > "$TG_SUMMARY_FILE"
 
@@ -245,7 +244,7 @@ jobs:
           fi
 
           if [ "$DO_RESET" = "true" ]; then
-            auth_b64=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w 0)
+            auth_b64=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')
             trap 'unset auth_b64 || true' EXIT
 
             ok_count=0
@@ -255,7 +254,8 @@ jobs:
               [ -z "$br" ] && continue
               slug=$(printf '%s' "$br" | tr -cs '[:alnum:]' '_')
               dir="$RUNNER_TEMP/repo-${slug}"
-              rm -rf "$dir"
+              snap="$RUNNER_TEMP/snap-${slug}"
+              rm -rf "$dir" "$snap"
 
               if ! git -c "http.extraheader=AUTHORIZATION: basic $auth_b64" ls-remote --exit-code --heads "https://github.com/${target}.git" "$br" >/dev/null 2>&1; then
                 echo "SKIP: ${br} (branch not found)" >> "$REPORT_FILE"
@@ -270,16 +270,33 @@ jobs:
               removed=$(python3 "$CLEANER_SCRIPT" "$dir")
               echo "Junk Removed (${br}): ${removed} items"
 
-              git -C "$dir" checkout --orphan "fresh_${slug}"
-              git -C "$dir" add -A -- .
-              if git -C "$dir" diff --cached --quiet; then
-                echo "SKIP RESET (${br}): Working tree empty after cleanup" >> "$REPORT_FILE"
-                echo "| ${br} | SKIPPED | Empty tree |" >> "$summary"
-                rm -rf "$dir"
+              # Snapshot original source files before orphan reset
+              mkdir -p "$snap"
+              tar -C "$dir" --exclude='.git' -cf "$snap/source.tar" .
+              before_files=$(tar -tf "$snap/source.tar" | grep -v '/$' | wc -l | tr -d ' ')
+              if [ "$before_files" -eq 0 ]; then
+                echo "ABORT RESET (${br}): Source snapshot empty" >> "$REPORT_FILE"
+                echo "| ${br} | ABORTED | Empty source snapshot |" >> "$summary"
+                rm -rf "$dir" "$snap"
+                fail_count=$((fail_count + 1))
                 continue
               fi
 
-              git -C "$dir" commit -m "Fresh Start (${br}): Cleaned history and junk"
+              git -C "$dir" checkout --orphan "fresh_${slug}"
+              git -C "$dir" rm -rf --ignore-unmatch . >/dev/null 2>&1 || true
+              tar -C "$dir" -xf "$snap/source.tar"
+
+              after_files=$(find "$dir" -maxdepth 4 -not -path '*/.git*' -type f | wc -l | tr -d ' ')
+              if [ "$after_files" -eq 0 ]; then
+                echo "ABORT RESET (${br}): Restored tree empty" >> "$REPORT_FILE"
+                echo "| ${br} | ABORTED | Source restore failed |" >> "$summary"
+                rm -rf "$dir" "$snap"
+                fail_count=$((fail_count + 1))
+                continue
+              fi
+
+              git -C "$dir" add -A -- .
+              git -C "$dir" commit -m "Fresh Start (${br}): Kept source, cleaned history and junk"
               git -C "$dir" branch -M "$br"
 
               set +e
@@ -288,11 +305,11 @@ jobs:
               set -e
 
               echo "$PUSH_OUT"
-              rm -rf "$dir"
+              rm -rf "$dir" "$snap"
 
               if [ "$PUSH_RC" -eq 0 ]; then
-                echo "History Reset (${br}): SUCCESS (Junk removed: ${removed})" >> "$REPORT_FILE"
-                echo "| ${br} | OK | History reset, ${removed} junk removed |" >> "$summary"
+                echo "History Reset (${br}): SUCCESS (Source files kept: ${before_files}, Junk removed: ${removed})" >> "$REPORT_FILE"
+                echo "| ${br} | OK | Source kept (${before_files}), ${removed} junk removed |" >> "$summary"
                 ok_count=$((ok_count + 1))
               else
                 echo "History Reset (${br}): FAILED ($PUSH_RC)" >> "$REPORT_FILE"
@@ -338,6 +355,6 @@ jobs:
               curl -fsS --max-time 30 -X POST "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendDocument" \
                 -F "chat_id=${TELEGRAM_CHAT_ID}" \
                 -F "document=@${REPORT_FILE}" \
-                -F "caption=Sawaj Cleaner Report" >/dev/null || true
+                -F "caption=Sawaj Cleaner Report (Source Protected)" >/dev/null || true
             fi
           fi
