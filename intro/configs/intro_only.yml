@@ -1,0 +1,13 @@
+brand:
+  name: Sawaj Studio
+  tagline: Cinema. Speed. Scale.
+timing:
+  start_sec: 1.0
+  end_sec: 4.0
+  duration_sec: 3.0
+project:
+  name: sawaj_studio_intro
+  output_dir: intro/output
+notify:
+  telegram: true
+  send_video: true
