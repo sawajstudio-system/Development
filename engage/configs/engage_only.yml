@@ -1,0 +1,12 @@
+brand:
+  name: Sawaj Studio
+  tagline: Like. Subscribe. Comment. Follow.
+timing:
+  start_sec: 1.0
+  duration_sec: 3.0
+project:
+  name: sawaj_studio_engage
+  output_dir: engage/output
+notify:
+  telegram: true
+  send_video: true
