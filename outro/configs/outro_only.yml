@@ -1,0 +1,13 @@
+brand:
+  name: Sawaj Studio
+  tagline: See You Next.
+timing:
+  start_sec: 1.0
+  end_sec: 2.0
+  duration_sec: 1.0
+project:
+  name: sawaj_studio_outro
+  output_dir: outro/output
+notify:
+  telegram: true
+  send_video: true
