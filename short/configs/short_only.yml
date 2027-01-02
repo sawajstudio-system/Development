@@ -1,0 +1,15 @@
+brand:
+  name: Sawaj Studio
+  tagline: Short Video Hub
+timing:
+  min_sec: 120
+  target_sec: 150
+  max_sec: 180
+voice:
+  bgm_volume: 0.14
+project:
+  name: sawaj_studio_short
+  output_dir: short/output
+notify:
+  telegram: true
+  send_video: true
