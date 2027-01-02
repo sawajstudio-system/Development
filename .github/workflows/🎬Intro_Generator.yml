@@ -1,0 +1,40 @@
+name: "🎬Intro_Generator"
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Run mode"
+        required: false
+        type: string
+        default: "full"
+
+permissions:
+  contents: read
+
+jobs:
+  build_intro:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout intro branch code
+        uses: actions/checkout@v4
+        with:
+          ref: intro
+          token: ${{ secrets.TOKEN_GITHUB || secrets.GITHUB_TOKEN }}
+
+      - name: Setup Python & FFmpeg
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
+
+      - name: Run intro pipeline
+        env:
+          GH_TOKEN: ${{ secrets.TOKEN_GITHUB || secrets.GITHUB_TOKEN }}
+          RUN_MODE: ${{ inputs.mode }}
+        run: |
+          python pipeline/main.py
