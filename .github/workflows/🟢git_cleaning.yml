@@ -1,0 +1,745 @@
+name: "🟢git_cleaning"
+
+on:
+  workflow_dispatch:
+    inputs:
+      all_branches:
+        description: "Select all branches (main, intro, outro, engage, story, short, long)"
+        type: boolean
+        default: false
+      main:
+        description: "main"
+        type: boolean
+        default: false
+      intro:
+        description: "intro"
+        type: boolean
+        default: false
+      outro:
+        description: "outro"
+        type: boolean
+        default: false
+      engage:
+        description: "engage"
+        type: boolean
+        default: false
+      story:
+        description: "story"
+        type: boolean
+        default: false
+      short:
+        description: "short"
+        type: boolean
+        default: false
+      long:
+        description: "long"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  actions: write
+  issues: write
+  pull-requests: write
+  discussions: write
+  packages: write
+  deployments: write
+  pages: write
+
+concurrency:
+  group: sawaj-cleaner-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  clean-branches:
+    name: Full Clean (Source Protected, NO Branch Delete)
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      GH_TOKEN: ${{ secrets.TOKEN_GITHUB || github.token }}
+      OWNER: ${{ github.repository_owner }}
+      TARGET_REPO: ${{ github.event.repository.name }}
+      CUSTOM_BRANCHES: ""
+
+      # === BRANCH HISTORY RESET (source safe) ===
+      DO_RESET: "true"
+
+      # === METADATA CLEANUP (baki sab delete) ===
+      DO_RUNS: "true"
+      DO_COMMENTS: "true"
+      DO_RELEASES: "true"
+      DO_TAGS: "true"
+      DO_ARTIFACTS: "true"
+      DO_CACHES: "true"
+      DO_WEBHOOKS: "true"
+      DO_ENVIRONMENTS: "true"
+      DO_DEPLOYMENTS: "true"
+      DO_MILESTONES: "true"
+      DO_ISSUES: "true"
+      DO_PRS: "true"
+      DO_DISCUSSIONS: "true"
+      DO_PACKAGES: "true"
+      DO_WIKI: "true"
+
+      # === BRANCH PROTECTION / RULESETS ===
+      # true = pehle protection hata do taaki force push kaam kare (history reset ke liye zaroori)
+      # false = protection waisi rehne do (protected branch pe force push fail hoga)
+      DO_BRANCH_PROTECTION: "true"
+      DO_RULESETS: "true"
+
+      CURRENT_RUN_ID: ${{ github.run_id }}
+      CURRENT_REPO_FULL: ${{ github.repository }}
+      TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_API_REPORT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_API_REPORT_CHAT_ID }}
+      SEL_ALL: ${{ inputs.all_branches }}
+      SEL_MAIN: ${{ inputs.main }}
+      SEL_INTRO: ${{ inputs.intro }}
+      SEL_OUTRO: ${{ inputs.outro }}
+      SEL_ENGAGE: ${{ inputs.engage }}
+      SEL_STORY: ${{ inputs.story }}
+      SEL_SHORT: ${{ inputs.short }}
+      SEL_LONG: ${{ inputs.long }}
+
+    steps:
+      - name: Validate and Init Report
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test -n "${GH_TOKEN:-}" || { echo "::error::GH_TOKEN / TOKEN_GITHUB missing hai."; exit 1; }
+          if [ -z "${TARGET_REPO:-}" ]; then
+            TARGET_REPO="${CURRENT_REPO_FULL##*/}"
+          fi
+          test -n "${TARGET_REPO:-}" || { echo "::error::TARGET_REPO khali nahi ho sakta."; exit 1; }
+
+          REPORT_DIR="$RUNNER_TEMP/sawaj_reset_reports"
+          mkdir -p "$REPORT_DIR"
+          : > "$REPORT_DIR/selected_branches.txt"
+
+          add_branch() {
+            if [ "$1" = "true" ] || [ "$SEL_ALL" = "true" ]; then
+              echo "$2" >> "$REPORT_DIR/selected_branches.txt"
+            fi
+          }
+
+          add_branch "$SEL_MAIN"   "main"
+          add_branch "$SEL_INTRO"  "intro"
+          add_branch "$SEL_OUTRO"  "outro"
+          add_branch "$SEL_ENGAGE" "engage"
+          add_branch "$SEL_STORY"  "story"
+          add_branch "$SEL_SHORT"  "short"
+          add_branch "$SEL_LONG"   "long"
+
+          if [ -n "${CUSTOM_BRANCHES// }" ]; then
+            python3 - <<'PYEOF' "$CUSTOM_BRANCHES" >> "$REPORT_DIR/selected_branches.txt"
+          import re, sys
+          for item in re.split(r"[,\n\r]+", sys.argv[1]):
+              b = item.strip()
+              if b and b.lower() != "cta":
+                  print(b)
+          PYEOF
+          fi
+
+          sort -u -o "$REPORT_DIR/selected_branches.txt" "$REPORT_DIR/selected_branches.txt"
+
+          COUNT=$(wc -l < "$REPORT_DIR/selected_branches.txt" | tr -d ' ')
+          if [ "$DO_RESET" = "true" ] && [ "$COUNT" -eq 0 ]; then
+            echo "::error::History reset ke liye kam se kam ek branch checkbox (ya all_branches) tick karein."
+            exit 1
+          fi
+
+          SEL_LIST=$(tr '\n' ' ' < "$REPORT_DIR/selected_branches.txt")
+          REPORT_FILE="$REPORT_DIR/report.txt"
+          TG_SUMMARY_FILE="$REPORT_DIR/tg.txt"
+
+          GH_LOGIN=$(gh api user --jq .login 2>/dev/null || echo "token-auth")
+          echo "GitHub CLI Auth: ${GH_LOGIN}"
+          {
+            echo "SAWAJ STUDIO - FULL CLEAN REPORT (SOURCE PROTECTED, NO BRANCH DELETE)"
+            echo "Repo: ${OWNER}/${TARGET_REPO}"
+            echo "Mode: reset_history_keep_source=true, delete_metadata=true, delete_branches=NEVER"
+            echo "Branches: ${SEL_LIST:-NONE}"
+            echo "Started UTC: $(date -u)"
+            echo "======================================================"
+          } > "$REPORT_FILE"
+
+          {
+            echo "Sawaj Cleaner (${OWNER}/${TARGET_REPO})"
+            echo "Mode: FULL AUTO (Source Safe + All Metadata Deleted, NO branch delete)"
+            echo "Branches: ${SEL_LIST:-NONE}"
+          } > "$TG_SUMMARY_FILE"
+
+      - name: Aggressive Repo Cleanup (Metadata, NO Branch Delete)
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          REPORT_DIR="$RUNNER_TEMP/sawaj_reset_reports"
+          REPORT_FILE="$REPORT_DIR/report.txt"
+          TG_SUMMARY_FILE="$REPORT_DIR/tg.txt"
+          summary="${GITHUB_STEP_SUMMARY:-/dev/null}"
+          target="${OWNER}/${TARGET_REPO}"
+
+          urlenc() {
+            python3 -c "import urllib.parse,sys; print(urllib.parse.quote(sys.argv[1], safe='/'))" "$1"
+          }
+
+          echo "" >> "$REPORT_FILE"
+          echo "=== AGGRESSIVE METADATA CLEANUP ===" >> "$REPORT_FILE"
+          echo "### Aggressive Repo Cleanup (No Branch Deletion)" >> "$summary"
+          echo "| Target | Status | Count |" >> "$summary"
+          echo "| --- | --- | --- |" >> "$summary"
+
+          # --- RELEASES ---
+          if [ "$DO_RELEASES" = "true" ]; then
+            cnt=0
+            while IFS= read -r rid; do
+              rid=$(printf '%s' "$rid" | tr -d '[:space:]')
+              [ -z "$rid" ] && continue
+              if gh api -X DELETE "repos/${target}/releases/${rid}" >/dev/null 2>&1; then
+                cnt=$((cnt + 1))
+              fi
+            done < <(gh api --paginate "repos/${target}/releases?per_page=100" --jq '.[].id' 2>/dev/null || true)
+            echo "Releases Deleted: $cnt" >> "$REPORT_FILE"
+            echo "| Releases | OK | $cnt |" >> "$summary"
+            echo "Releases Deleted: $cnt" >> "$TG_SUMMARY_FILE"
+          fi
+
+          # --- TAGS ---
+          if [ "$DO_TAGS" = "true" ]; then
+            cnt=0
+            while IFS= read -r tname; do
+              tname=$(printf '%s' "$tname" | tr -d '[:space:]')
+              [ -z "$tname" ] && continue
+              enc=$(urlenc "$tname")
+              if gh api -X DELETE "repos/${target}/git/refs/tags/${enc}" >/dev/null 2>&1; then
+                cnt=$((cnt + 1))
+              fi
+            done < <(gh api --paginate "repos/${target}/tags?per_page=100" --jq '.[].name' 2>/dev/null || true)
+            echo "Tags Deleted: $cnt" >> "$REPORT_FILE"
+            echo "| Tags | OK | $cnt |" >> "$summary"
+            echo "Tags Deleted: $cnt" >> "$TG_SUMMARY_FILE"
+          fi
+
+          # --- ARTIFACTS ---
+          if [ "$DO_ARTIFACTS" = "true" ]; then
+            cnt=0
+            while IFS= read -r aid; do
+              aid=$(printf '%s' "$aid" | tr -d '[:space:]')
+              [ -z "$aid" ] && continue
+              if gh api -X DELETE "repos/${target}/actions/artifacts/${aid}" >/dev/null 2>&1; then
+                cnt=$((cnt + 1))
+              fi
+            done < <(gh api --paginate "repos/${target}/actions/artifacts?per_page=100" --jq '.artifacts[].id' 2>/dev/null || true)
+            echo "Artifacts Deleted: $cnt" >> "$REPORT_FILE"
+            echo "| Artifacts | OK | $cnt |" >> "$summary"
+            echo "Artifacts Deleted: $cnt" >> "$TG_SUMMARY_FILE"
+          fi
+
+          # --- CACHES ---
+          if [ "$DO_CACHES" = "true" ]; then
+            if gh api -X DELETE "repos/${target}/actions/caches?per_page=100" >/dev/null 2>&1; then
+              echo "Caches Deleted: ALL" >> "$REPORT_FILE"
+              echo "| Caches | OK | ALL |" >> "$summary"
+              echo "Caches Deleted: ALL" >> "$TG_SUMMARY_FILE"
+            else
+              echo "Caches Deleted: FAILED (permission)" >> "$REPORT_FILE"
+              echo "| Caches | FAILED | permission |" >> "$summary"
+            fi
+          fi
+
+          # --- WEBHOOKS ---
+          if [ "$DO_WEBHOOKS" = "true" ]; then
+            cnt=0
+            while IFS= read -r hid; do
+              hid=$(printf '%s' "$hid" | tr -d '[:space:]')
+              [ -z "$hid" ] && continue
+              if gh api -X DELETE "repos/${target}/hooks/${hid}" >/dev/null 2>&1; then
+                cnt=$((cnt + 1))
+              fi
+            done < <(gh api --paginate "repos/${target}/hooks?per_page=100" --jq '.[].id' 2>/dev/null || true)
+            echo "Webhooks Deleted: $cnt" >> "$REPORT_FILE"
+            echo "| Webhooks | OK | $cnt |" >> "$summary"
+            echo "Webhooks Deleted: $cnt" >> "$TG_SUMMARY_FILE"
+          fi
+
+          # --- ENVIRONMENTS ---
+          if [ "$DO_ENVIRONMENTS" = "true" ]; then
+            cnt=0
+            while IFS= read -r ename; do
+              ename=$(printf '%s' "$ename" | tr -d '[:space:]')
+              [ -z "$ename" ] && continue
+              if gh api -X DELETE "repos/${target}/environments/${ename}" >/dev/null 2>&1; then
+                cnt=$((cnt + 1))
+              fi
+            done < <(gh api --paginate "repos/${target}/environments?per_page=100" --jq '.environments[].name' 2>/dev/null || true)
+            echo "Environments Deleted: $cnt" >> "$REPORT_FILE"
+            echo "| Environments | OK | $cnt |" >> "$summary"
+            echo "Environments Deleted: $cnt" >> "$TG_SUMMARY_FILE"
+          fi
+
+          # --- DEPLOYMENTS (mark inactive) ---
+          if [ "$DO_DEPLOYMENTS" = "true" ]; then
+            cnt=0
+            while IFS= read -r did; do
+              did=$(printf '%s' "$did" | tr -d '[:space:]')
+              [ -z "$did" ] && continue
+              if gh api -X POST "repos/${target}/deployments/${did}/statuses" -f state=inactive >/dev/null 2>&1; then
+                cnt=$((cnt + 1))
+              fi
+            done < <(gh api --paginate "repos/${target}/deployments?per_page=100" --jq '.[].id' 2>/dev/null || true)
+            echo "Deployments Deactivated: $cnt" >> "$REPORT_FILE"
+            echo "| Deployments | OK | $cnt |" >> "$summary"
+            echo "Deployments Deactivated: $cnt" >> "$TG_SUMMARY_FILE"
+          fi
+
+          # --- MILESTONES ---
+          if [ "$DO_MILESTONES" = "true" ]; then
+            cnt=0
+            while IFS= read -r mnum; do
+              mnum=$(printf '%s' "$mnum" | tr -d '[:space:]')
+              [ -z "$mnum" ] && continue
+              if gh api -X DELETE "repos/${target}/milestones/${mnum}" >/dev/null 2>&1; then
+                cnt=$((cnt + 1))
+              fi
+            done < <(gh api --paginate "repos/${target}/milestones?state=all&per_page=100" --jq '.[].number' 2>/dev/null || true)
+            echo "Milestones Deleted: $cnt" >> "$REPORT_FILE"
+            echo "| Milestones | OK | $cnt |" >> "$summary"
+            echo "Milestones Deleted: $cnt" >> "$TG_SUMMARY_FILE"
+          fi
+
+          # --- DISCUSSIONS ---
+          if [ "$DO_DISCUSSIONS" = "true" ]; then
+            cnt=0
+            DISC_IDS=$(gh api graphql -F owner="${OWNER}" -F name="${TARGET_REPO}" -f query='
+              query($owner: String!, $name: String!) {
+                repository(owner: $owner, name: $name) {
+                  discussions(first: 100) {
+                    nodes { id }
+                  }
+                }
+              }' --jq '.data.repository.discussions.nodes[].id' 2>/dev/null || true)
+            while IFS= read -r did; do
+              did=$(printf '%s' "$did" | tr -d '[:space:]')
+              [ -z "$did" ] && continue
+              if gh api graphql -F did="${did}" -f query='
+                mutation($did: ID!) {
+                  deleteDiscussion(input: {discussionId: $did}) {
+                    discussion { id }
+                  }
+                }' >/dev/null 2>&1; then
+                cnt=$((cnt + 1))
+              fi
+            done <<< "$DISC_IDS"
+            echo "Discussions Deleted: $cnt" >> "$REPORT_FILE"
+            echo "| Discussions | OK | $cnt |" >> "$summary"
+            echo "Discussions Deleted: $cnt" >> "$TG_SUMMARY_FILE"
+          fi
+
+          # --- ISSUES (CLOSE ONLY - API delete not allowed) ---
+          if [ "$DO_ISSUES" = "true" ]; then
+            cnt=0
+            while IFS= read -r inum; do
+              inum=$(printf '%s' "$inum" | tr -d '[:space:]')
+              [ -z "$inum" ] && continue
+              if gh api -X PATCH "repos/${target}/issues/${inum}" -f state=closed -f state_reason=not_planned >/dev/null 2>&1; then
+                cnt=$((cnt + 1))
+              fi
+            done < <(gh api --paginate "repos/${target}/issues?state=open&per_page=100" --jq '.[] | select(.pull_request == null) | .number' 2>/dev/null || true)
+            echo "Issues Closed: $cnt" >> "$REPORT_FILE"
+            echo "| Issues | CLOSED | $cnt |" >> "$summary"
+            echo "Issues Closed: $cnt" >> "$TG_SUMMARY_FILE"
+          fi
+
+          # --- PRs (CLOSE ONLY) ---
+          if [ "$DO_PRS" = "true" ]; then
+            cnt=0
+            while IFS= read -r pnum; do
+              pnum=$(printf '%s' "$pnum" | tr -d '[:space:]')
+              [ -z "$pnum" ] && continue
+              if gh api -X PATCH "repos/${target}/pulls/${pnum}" -f state=closed >/dev/null 2>&1; then
+                cnt=$((cnt + 1))
+              fi
+            done < <(gh api --paginate "repos/${target}/pulls?state=open&per_page=100" --jq '.[].number' 2>/dev/null || true)
+            echo "PRs Closed: $cnt" >> "$REPORT_FILE"
+            echo "| PRs | CLOSED | $cnt |" >> "$summary"
+            echo "PRs Closed: $cnt" >> "$TG_SUMMARY_FILE"
+          fi
+
+          # --- BRANCH PROTECTION (removes lock only, NOT the branch) ---
+          if [ "$DO_BRANCH_PROTECTION" = "true" ]; then
+            cnt=0
+            while IFS= read -r br; do
+              br=$(printf '%s' "$br" | tr -d '[:space:]')
+              [ -z "$br" ] && continue
+              if gh api -X DELETE "repos/${target}/branches/${br}/protection" >/dev/null 2>&1; then
+                cnt=$((cnt + 1))
+              fi
+            done < <(gh api --paginate "repos/${target}/branches?protected=true&per_page=100" --jq '.[].name' 2>/dev/null || true)
+            echo "Branch Protection Removed: $cnt" >> "$REPORT_FILE"
+            echo "| Branch Protection | OK | $cnt |" >> "$summary"
+            echo "Branch Protection Removed: $cnt" >> "$TG_SUMMARY_FILE"
+          fi
+
+          # --- RULESETS ---
+          if [ "$DO_RULESETS" = "true" ]; then
+            cnt=0
+            while IFS= read -r rsid; do
+              rsid=$(printf '%s' "$rsid" | tr -d '[:space:]')
+              [ -z "$rsid" ] && continue
+              if gh api -X DELETE "repos/${target}/rulesets/${rsid}" >/dev/null 2>&1; then
+                cnt=$((cnt + 1))
+              fi
+            done < <(gh api --paginate "repos/${target}/rulesets?per_page=100" --jq '.[].id' 2>/dev/null || true)
+            echo "Rulesets Deleted: $cnt" >> "$REPORT_FILE"
+            echo "| Rulesets | OK | $cnt |" >> "$summary"
+            echo "Rulesets Deleted: $cnt" >> "$TG_SUMMARY_FILE"
+          fi
+
+          # --- PACKAGES (org repos only) ---
+          if [ "$DO_PACKAGES" = "true" ]; then
+            cnt=0
+            ORG_TYPE=$(gh api "users/${OWNER}" --jq '.type' 2>/dev/null || echo "User")
+            if [ "$ORG_TYPE" = "Organization" ]; then
+              for ptype in container docker npm maven nuget rubygems; do
+                while IFS= read -r pname; do
+                  pname=$(printf '%s' "$pname" | tr -d '[:space:]')
+                  [ -z "$pname" ] && continue
+                  if gh api -X DELETE "orgs/${OWNER}/packages/${ptype}/${pname}" >/dev/null 2>&1; then
+                    cnt=$((cnt + 1))
+                  fi
+                done < <(gh api --paginate "orgs/${OWNER}/packages?package_type=${ptype}&per_page=100" --jq '.[] | select(.repository.name == "'"${TARGET_REPO}"'") | .name' 2>/dev/null || true)
+              done
+              echo "Packages Deleted: $cnt" >> "$REPORT_FILE"
+              echo "| Packages | OK | $cnt |" >> "$summary"
+              echo "Packages Deleted: $cnt" >> "$TG_SUMMARY_FILE"
+            else
+              echo "Packages Deleted: SKIPPED (not org)" >> "$REPORT_FILE"
+              echo "| Packages | SKIPPED | not org |" >> "$summary"
+            fi
+          fi
+
+          # --- WIKI ---
+          if [ "$DO_WIKI" = "true" ]; then
+            WIKI_DIR="$RUNNER_TEMP/wiki_clean"
+            rm -rf "$WIKI_DIR"
+            auth_b64=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')
+            if git -c "http.extraheader=AUTHORIZATION: basic $auth_b64" clone "https://github.com/${target}.wiki.git" "$WIKI_DIR" 2>/dev/null; then
+              if [ -d "$WIKI_DIR/.git" ]; then
+                git -C "$WIKI_DIR" config user.name "Sawaj Studio Cleaner"
+                git -C "$WIKI_DIR" config user.email "cleaner@sawajstudio.com"
+                find "$WIKI_DIR" -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} + 2>/dev/null || true
+                (
+                  cd "$WIKI_DIR"
+                  git add -A
+                  if ! git diff --cached --quiet 2>/dev/null; then
+                    git commit -m "Clean wiki" 2>/dev/null || true
+                    git -c "http.extraheader=AUTHORIZATION: basic $auth_b64" push origin HEAD --force 2>/dev/null || true
+                  fi
+                )
+                echo "Wiki: Cleaned" >> "$REPORT_FILE"
+                echo "| Wiki | OK | cleaned |" >> "$summary"
+                echo "Wiki: Cleaned" >> "$TG_SUMMARY_FILE"
+              fi
+            else
+              echo "Wiki: Not present or no access" >> "$REPORT_FILE"
+              echo "| Wiki | SKIPPED | not found |" >> "$summary"
+            fi
+            unset auth_b64 || true
+            rm -rf "$WIKI_DIR"
+          fi
+
+          echo "=== METADATA CLEANUP COMPLETE ===" >> "$REPORT_FILE"
+
+      - name: Run Cleanup on Ticked Branches
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          REPORT_DIR="$RUNNER_TEMP/sawaj_reset_reports"
+          REPORT_FILE="$REPORT_DIR/report.txt"
+          TG_SUMMARY_FILE="$REPORT_DIR/tg.txt"
+          target="${OWNER}/${TARGET_REPO}"
+          CLEANER_SCRIPT="$RUNNER_TEMP/clean_junk.py"
+          SNAP_SCRIPT="$RUNNER_TEMP/snap_tree.py"
+          summary="${GITHUB_STEP_SUMMARY:-/dev/null}"
+
+          cat <<'PYEOF' > "$CLEANER_SCRIPT"
+          import os
+          import shutil
+          import sys
+          from pathlib import Path
+
+          def main() -> int:
+              if len(sys.argv) < 2:
+                  print("0")
+                  return 0
+
+              root = Path(sys.argv[1]).resolve()
+              junk_dirs = {
+                  "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache",
+                  ".cache", ".tox", ".nox", ".eggs"
+              }
+              junk_suffixes = (".pyc", ".pyo", ".pyd", ".egg-info", ".log", ".tmp", ".bak", ".swp")
+              removed = 0
+
+              for current, dirs, files in os.walk(root, topdown=True):
+                  cur_path = Path(current)
+                  if ".git" in cur_path.parts:
+                      dirs[:] = []
+                      continue
+
+                  kept = []
+                  for d in dirs:
+                      if d in junk_dirs or d.endswith(".egg-info"):
+                          shutil.rmtree(cur_path / d, ignore_errors=True)
+                          removed += 1
+                      else:
+                          kept.append(d)
+                  dirs[:] = kept
+
+                  for f in files:
+                      if f.endswith(junk_suffixes):
+                          try:
+                              (cur_path / f).unlink()
+                              removed += 1
+                          except OSError:
+                              pass
+
+              print(removed)
+              return 0
+
+          if __name__ == "__main__":
+              raise SystemExit(main())
+          PYEOF
+
+          cat <<'PYEOF' > "$SNAP_SCRIPT"
+          import os
+          import shutil
+          import sys
+
+          def main() -> int:
+              if len(sys.argv) != 3:
+                  return 2
+              src, dst = sys.argv[1], sys.argv[2]
+              for root, dirs, files in os.walk(src, followlinks=False):
+                  dirs[:] = [d for d in dirs if d != ".git"]
+                  rel = os.path.relpath(root, src)
+                  target_dir = dst if rel == "." else os.path.join(dst, rel)
+                  os.makedirs(target_dir, exist_ok=True)
+                  for name in files:
+                      s = os.path.join(root, name)
+                      d = os.path.join(target_dir, name)
+                      if os.path.islink(s):
+                          link_target = os.readlink(s)
+                          if os.path.lexists(d):
+                              os.unlink(d)
+                          os.symlink(link_target, d)
+                      else:
+                          shutil.copy2(s, d)
+              return 0
+
+          if __name__ == "__main__":
+              raise SystemExit(main())
+          PYEOF
+
+          {
+            echo "### Branch Cleaner Summary"
+            echo "| Target | Status | Details |"
+            echo "| --- | --- | --- |"
+          } >> "$summary"
+
+          if [ "$DO_RUNS" = "true" ]; then
+            run_ids_raw=$(gh api --paginate "repos/${target}/actions/runs?per_page=100" --jq '.workflow_runs[].id' 2>/dev/null || true)
+            del_runs=0
+            fail_runs=0
+
+            while IFS= read -r rid; do
+              rid=$(printf '%s' "$rid" | tr -d '[:space:]')
+              [ -z "$rid" ] && continue
+              if [ "$CURRENT_REPO_FULL" = "$target" ] && [ "$rid" = "$CURRENT_RUN_ID" ]; then
+                continue
+              fi
+              if gh api -X DELETE "repos/${target}/actions/runs/${rid}" >/dev/null 2>&1; then
+                del_runs=$((del_runs + 1))
+              else
+                fail_runs=$((fail_runs + 1))
+              fi
+            done <<< "$run_ids_raw"
+
+            echo "Workflow Runs Deleted: ${del_runs} (Failed/Skipped: ${fail_runs})" >> "$REPORT_FILE"
+            echo "Actions Deleted: ${del_runs}" >> "$TG_SUMMARY_FILE"
+            echo "| [Repo] Runs | OK | ${del_runs} deleted (${fail_runs} failed/skipped) |" >> "$summary"
+          fi
+
+          if [ "$DO_COMMENTS" = "true" ]; then
+            del_issue_c=0
+            del_commit_c=0
+            del_pr_c=0
+
+            for endpoint in "issues/comments" "comments" "pulls/comments"; do
+              cids_raw=$(gh api --paginate "repos/${target}/${endpoint}?per_page=100" --jq '.[].id' 2>/dev/null || true)
+              while IFS= read -r cid; do
+                cid=$(printf '%s' "$cid" | tr -d '[:space:]')
+                [ -z "$cid" ] && continue
+                if gh api -X DELETE "repos/${target}/${endpoint}/${cid}" >/dev/null 2>&1; then
+                  case "$endpoint" in
+                    "issues/comments") del_issue_c=$((del_issue_c + 1)) ;;
+                    "comments") del_commit_c=$((del_commit_c + 1)) ;;
+                    "pulls/comments") del_pr_c=$((del_pr_c + 1)) ;;
+                  esac
+                fi
+              done <<< "$cids_raw"
+            done
+
+            total_comments=$((del_issue_c + del_commit_c + del_pr_c))
+            echo "Comments Deleted: ${total_comments} (Issues: ${del_issue_c}, Commits: ${del_commit_c}, PRs: ${del_pr_c})" >> "$REPORT_FILE"
+            echo "Comments Deleted: ${total_comments}" >> "$TG_SUMMARY_FILE"
+            echo "| [Repo] Comments | OK | ${total_comments} deleted |" >> "$summary"
+          fi
+
+          if [ "$DO_RESET" = "true" ]; then
+            auth_b64=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')
+            trap 'unset auth_b64 || true' EXIT
+
+            ok_count=0
+            fail_count=0
+
+            while IFS= read -r br; do
+              [ -z "$br" ] && continue
+              slug=$(printf '%s' "$br" | tr -cs '[:alnum:]' '_')
+              dir="$RUNNER_TEMP/repo-${slug}"
+              snap="$RUNNER_TEMP/snap-${slug}"
+              rm -rf "$dir" "$snap"
+
+              if ! git -c "http.extraheader=AUTHORIZATION: basic $auth_b64" ls-remote --exit-code --heads "https://github.com/${target}.git" "$br" >/dev/null 2>&1; then
+                echo "::error::Branch not found: ${br}"
+                echo "FAILED: ${br} (branch not found)" >> "$REPORT_FILE"
+                echo "| ${br} | FAILED | Branch not found |" >> "$summary"
+                fail_count=$((fail_count + 1))
+                continue
+              fi
+
+              git -c "http.extraheader=AUTHORIZATION: basic $auth_b64" clone --single-branch --branch "$br" "https://github.com/${target}.git" "$dir"
+              git -C "$dir" config user.name "Sawaj Studio Cleaner"
+              git -C "$dir" config user.email "cleaner@sawajstudio.com"
+
+              removed=$(python3 "$CLEANER_SCRIPT" "$dir")
+              echo "Junk Removed (${br}): ${removed} items"
+
+              mkdir -p "$snap/tree"
+              python3 "$SNAP_SCRIPT" "$dir" "$snap/tree"
+              before_files=$(find "$snap/tree" \( -type f -o -type l \) | wc -l | tr -d ' ')
+              if [ "$before_files" -eq 0 ]; then
+                echo "::error::ABORT RESET (${br}): Source snapshot empty"
+                echo "ABORT RESET (${br}): Source snapshot empty" >> "$REPORT_FILE"
+                echo "| ${br} | ABORTED | Empty source snapshot |" >> "$summary"
+                rm -rf "$dir" "$snap"
+                fail_count=$((fail_count + 1))
+                continue
+              fi
+
+              git -C "$dir" checkout --orphan "fresh_${slug}"
+              git -C "$dir" rm -rf --ignore-unmatch . >/dev/null 2>&1 || true
+              find "$dir" -mindepth 1 -maxdepth 1 ! -name '.git' -exec rm -rf {} +
+
+              python3 "$SNAP_SCRIPT" "$snap/tree" "$dir"
+              after_files=$(find "$dir" -path "$dir/.git" -prune -o \( -type f -o -type l \) -print | wc -l | tr -d ' ')
+              if [ "$after_files" -eq 0 ]; then
+                echo "::error::ABORT RESET (${br}): Restored tree empty"
+                echo "ABORT RESET (${br}): Restored tree empty" >> "$REPORT_FILE"
+                echo "| ${br} | ABORTED | Source restore failed |" >> "$summary"
+                rm -rf "$dir" "$snap"
+                fail_count=$((fail_count + 1))
+                continue
+              fi
+
+              git -C "$dir" add -A -- .
+              git -C "$dir" commit -m "Fresh Start (${br}): Kept source, cleaned history and junk"
+              git -C "$dir" branch -M "$br"
+
+              LOCAL_SHA=$(git -C "$dir" rev-parse HEAD 2>/dev/null || true)
+
+              PUSH_RC=1
+              PUSH_OUT=""
+              for attempt in 1 2 3; do
+                set +e
+                PUSH_OUT=$(git -C "$dir" -c "http.extraheader=AUTHORIZATION: basic $auth_b64" push -f origin "HEAD:refs/heads/${br}" 2>&1)
+                PUSH_RC=$?
+                set -e
+                if [ "$PUSH_RC" -eq 0 ]; then
+                  break
+                fi
+                echo "::warning::${br} push attempt ${attempt}/3 failed (rc=${PUSH_RC}): ${PUSH_OUT}"
+                sleep 2
+              done
+
+              # Extra verification (retry ke baad bhi non-zero ho par update ho chuka ho)
+              PUSH_OK=false
+              if [ "$PUSH_RC" -eq 0 ]; then
+                PUSH_OK=true
+              elif echo "$PUSH_OUT" | grep -qE "forced update|Everything up-to-date|new branch"; then
+                PUSH_OK=true
+              fi
+
+              if [ "$PUSH_OK" = "false" ]; then
+                REMOTE_SHA=$(git -C "$dir" -c "http.extraheader=AUTHORIZATION: basic $auth_b64" ls-remote origin "refs/heads/${br}" 2>/dev/null | awk '{print $1}' || true)
+                if [ -n "$REMOTE_SHA" ] && [ -n "$LOCAL_SHA" ] && [ "$REMOTE_SHA" = "$LOCAL_SHA" ]; then
+                  PUSH_OK=true
+                fi
+              fi
+
+              echo "$PUSH_OUT"
+              rm -rf "$dir" "$snap"
+
+              if [ "$PUSH_OK" = "true" ]; then
+                echo "History Reset (${br}): SUCCESS (Source files kept: ${after_files}, Junk removed: ${removed})" >> "$REPORT_FILE"
+                echo "| ${br} | OK | Source kept (${after_files}), ${removed} junk removed |" >> "$summary"
+                ok_count=$((ok_count + 1))
+              else
+                PUSH_INLINE=$(printf '%s' "$PUSH_OUT" | tr '\n' ' ' | sed 's/|/\//g')
+                echo "::error::History Reset (${br}) FAILED (rc=${PUSH_RC}): ${PUSH_INLINE}"
+                echo "History Reset (${br}): FAILED ($PUSH_RC) -> ${PUSH_OUT}" >> "$REPORT_FILE"
+                echo "| ${br} | FAILED | rc=${PUSH_RC}: ${PUSH_INLINE} |" >> "$summary"
+                fail_count=$((fail_count + 1))
+              fi
+            done < "$REPORT_DIR/selected_branches.txt"
+
+            echo "History Reset: ${ok_count} OK | ${fail_count} FAILED" >> "$TG_SUMMARY_FILE"
+            if [ "$fail_count" -gt 0 ]; then
+              echo "::error::${fail_count} branch(es) failed during cleanup. Check sawaj-cleaner-report artifact or Telegram report.txt."
+              exit 1
+            fi
+          fi
+
+          echo "======================================================" >> "$REPORT_FILE"
+          echo "Finished UTC: $(date -u)" >> "$REPORT_FILE"
+
+      - name: Upload Cleaner Report Artifact
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: sawaj-cleaner-report
+          path: ${{ runner.temp }}/sawaj_reset_reports/report.txt
+          if-no-files-found: ignore
+
+      - name: Telegram Report
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set +e
+          REPORT_DIR="$RUNNER_TEMP/sawaj_reset_reports"
+          REPORT_FILE="$REPORT_DIR/report.txt"
+          TG_SUMMARY_FILE="$REPORT_DIR/tg.txt"
+
+          if [ -n "${TELEGRAM_TOKEN:-}" ] && [ -n "${TELEGRAM_CHAT_ID:-}" ]; then
+            if [ -s "$TG_SUMMARY_FILE" ]; then
+              TG_TEXT=$(head -c 3900 "$TG_SUMMARY_FILE")
+              curl -fsS --max-time 30 -X POST "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage" \
+                -d "chat_id=${TELEGRAM_CHAT_ID}" \
+                --data-urlencode "text=${TG_TEXT}" >/dev/null || true
+            fi
+            if [ -s "$REPORT_FILE" ]; then
+              curl -fsS --max-time 60 -X POST "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendDocument" \
+                -F "chat_id=${TELEGRAM_CHAT_ID}" \
+                -F "document=@${REPORT_FILE}" \
+                -F "caption=Sawaj Cleaner Report (Source Protected, No Branch Delete)" >/dev/null || true
+            fi
+          fi

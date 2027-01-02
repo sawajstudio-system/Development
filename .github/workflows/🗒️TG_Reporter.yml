@@ -1,0 +1,289 @@
+name: "🗒️Telegram Reporter"
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: "Branch to export (all = main, intro, outro, engage, story, short, long)"
+        required: true
+        default: "all"
+        type: choice
+        options:
+          - all
+          - main
+          - intro
+          - outro
+          - engage
+          - story
+          - short
+          - long
+
+concurrency:
+  group: telegram-full-report-${{ github.run_id }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  send-full-report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_API_REPORT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_API_REPORT_CHAT_ID }}
+      TARGET_BRANCH: ${{ inputs.branch }}
+      GDRIVE_CLIENT_ID: ${{ secrets.GDRIVE_CLIENT_ID }}
+      GDRIVE_CLIENT_SECRET: ${{ secrets.GDRIVE_CLIENT_SECRET }}
+      GDRIVE_REFRESH_TOKEN: ${{ secrets.GDRIVE_REFRESH_TOKEN }}
+      GDRIVE_FOLDER_ID: ${{ secrets.VIDEO_RENDER_GDRIVE_F_INTRO_VIDEOS_ID }}
+      REPO_NAME: ${{ github.repository }}
+      ACTOR: ${{ github.actor }}
+      RUN_ID: ${{ github.run_id }}
+      RUN_NUMBER: ${{ github.run_number }}
+
+    steps:
+      - name: Checkout repository with all refs
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Validate Telegram secrets
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "${TELEGRAM_TOKEN:-}" ] || [ -z "${TELEGRAM_CHAT_ID:-}" ]; then
+            echo "❌ TELEGRAM_API_REPORT_TOKEN ya TELEGRAM_API_REPORT_CHAT_ID missing hai."
+            exit 1
+          fi
+
+      - name: Merge branch source code into one .txt and send
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          python3 - <<'PY'
+          import json
+          import os
+          import pathlib
+          import subprocess
+          import time
+          import urllib.error
+          import urllib.parse
+          import urllib.request
+          import uuid
+
+          token = os.environ["TELEGRAM_TOKEN"].strip()
+          chat_id = os.environ["TELEGRAM_CHAT_ID"].strip()
+          target_branch = (os.environ.get("TARGET_BRANCH") or "all").strip()
+          repo = os.environ.get("REPO_NAME", "")
+          actor = os.environ.get("ACTOR", "")
+          run_id = os.environ.get("RUN_ID", "")
+          run_number = os.environ.get("RUN_NUMBER", "")
+
+          ordered_branches = ["main", "intro", "outro", "engage", "story", "short", "long"]
+          branches_to_check = ordered_branches if target_branch == "all" else [target_branch]
+
+          api_base = f"https://api.telegram.org/bot{token}"
+
+          def telegram_request(method, fields=None, multipart_body=None, boundary=None, timeout=120):
+              last_err = None
+              for attempt in range(1, 5):
+                  try:
+                      if multipart_body is not None:
+                          req = urllib.request.Request(
+                              f"{api_base}/{method}",
+                              data=multipart_body,
+                              headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
+                          )
+                      else:
+                          data = urllib.parse.urlencode(fields or {}).encode("utf-8")
+                          req = urllib.request.Request(f"{api_base}/{method}", data=data)
+
+                      with urllib.request.urlopen(req, timeout=timeout) as resp:
+                          res = json.loads(resp.read().decode("utf-8"))
+                          if not res.get("ok"):
+                              raise RuntimeError(f"Telegram API error: {res}")
+                          return res
+                  except urllib.error.HTTPError as exc:
+                      body = exc.read().decode("utf-8", errors="replace")
+                      last_err = RuntimeError(f"HTTP {exc.code}: {body[:300]}")
+                      if exc.code == 429:
+                          time.sleep(3 * attempt)
+                          continue
+                      if exc.code >= 500:
+                          time.sleep(2 * attempt)
+                          continue
+                      raise last_err
+                  except Exception as exc:
+                      last_err = exc
+                      time.sleep(2 * attempt)
+              raise RuntimeError(f"Telegram failed after retries: {last_err}")
+
+          def send_document(path_obj: pathlib.Path, caption: str):
+              file_bytes = path_obj.read_bytes()
+              boundary = f"----SawajBoundary{uuid.uuid4().hex}"
+              multipart_body = (
+                  f"--{boundary}\r\n"
+                  f'Content-Disposition: form-data; name="chat_id"\r\n\r\n{chat_id}\r\n'
+                  f"--{boundary}\r\n"
+                  f'Content-Disposition: form-data; name="caption"\r\n\r\n{caption[:950]}\r\n'
+                  f"--{boundary}\r\n"
+                  f'Content-Disposition: form-data; name="document"; filename="{path_obj.name}"\r\n'
+                  f"Content-Type: text/plain; charset=utf-8\r\n\r\n"
+              ).encode("utf-8") + file_bytes + f"\r\n--{boundary}--\r\n".encode("utf-8")
+              telegram_request("sendDocument", multipart_body=multipart_body, boundary=boundary, timeout=240)
+
+          def resolve_ref(branch: str):
+              for candidate in [f"refs/remotes/origin/{branch}", f"refs/heads/{branch}", branch]:
+                  proc = subprocess.run(
+                      ["git", "rev-parse", "--verify", candidate],
+                      capture_output=True,
+                      text=True,
+                  )
+                  if proc.returncode == 0:
+                      return proc.stdout.strip(), candidate
+              return None, None
+
+          skip_dirs = {".git", "__pycache__", ".pytest_cache", "node_modules", ".venv", "venv"}
+          binary_exts = {
+              ".png", ".jpg", ".jpeg", ".gif", ".webp", ".mp4", ".mov", ".avi", ".mkv",
+              ".mp3", ".wav", ".ogg", ".zip", ".tar", ".gz", ".7z", ".glb", ".gltf",
+              ".ttf", ".otf", ".woff", ".woff2", ".pdf", ".exe", ".dll", ".so", ".dylib"
+          }
+
+          merged_parts = [
+              "============================================================",
+              "SAWAJ STUDIO MERGED SOURCE CODE DUMP",
+              f"Repo: {repo}",
+              f"Selection: {target_branch}",
+              f"Run: #{run_number} (id={run_id}) | By: {actor}",
+              "============================================================",
+              "",
+          ]
+          summary_lines = [
+              f"📋 Sawaj Studio Source Dump ({target_branch})",
+              f"Run: #{run_number} (id={run_id})",
+          ]
+
+          total_files = 0
+          for br in branches_to_check:
+              sha, ref_used = resolve_ref(br)
+              merged_parts.append(f"\n==================== BRANCH: {br} ====================")
+              if not sha:
+                  merged_parts.append(f"Status: MISSING ({br} not found)\n")
+                  summary_lines.append(f"- {br}: MISSING")
+                  continue
+
+              ls_proc = subprocess.run(
+                  ["git", "ls-tree", "-r", "--long", sha],
+                  capture_output=True,
+                  text=True,
+                  check=True,
+              )
+
+              entries = []
+              for line in ls_proc.stdout.splitlines():
+                  parts = line.split(None, 4)
+                  if len(parts) < 5:
+                      continue
+                  _, obj_type, oid, size_str, rel = parts
+                  if obj_type != "blob":
+                      continue
+                  if any(d in skip_dirs for d in pathlib.Path(rel).parts):
+                      continue
+                  size = int(size_str) if size_str.isdigit() else 0
+                  entries.append((rel, oid, size))
+
+              total_files += len(entries)
+              merged_parts.append(f"Ref: {ref_used} @ {sha[:10]} | Files: {len(entries)}\n")
+              merged_parts.append("TREE:")
+              for rel, _, size in entries:
+                  merged_parts.append(f"  - {rel} ({size} bytes)")
+              merged_parts.append("")
+
+              for rel, oid, size in entries:
+                  ext = pathlib.Path(rel).suffix.lower()
+                  if ext in binary_exts:
+                      merged_parts.append(f"--- [{br}] {rel} [BINARY {size} bytes] ---\n")
+                      continue
+                  raw = subprocess.run(["git", "show", oid], capture_output=True).stdout.decode("utf-8", errors="replace")
+                  merged_parts.append(f"--- [{br}] {rel} ({size} bytes) ---")
+                  merged_parts.append(raw)
+                  merged_parts.append("")
+
+              summary_lines.append(f"- {br}: OK ({len(entries)} files)")
+
+          merged_text = "\n".join(merged_parts)
+          safe_target = "".join(c if c.isalnum() or c in "-_." else "_" for c in target_branch)
+          out_txt = pathlib.Path(f"/tmp/sawaj_source_{safe_target}_run{run_id}.txt")
+          out_txt.write_text(merged_text, encoding="utf-8")
+
+          size_mb = out_txt.stat().st_size / (1024 * 1024)
+          summary_lines.append(f"File: {out_txt.name} ({size_mb:.2f} MB, {total_files} files)")
+
+          telegram_request(
+              "sendMessage",
+              fields={
+                  "chat_id": chat_id,
+                  "text": "\n".join(summary_lines)[:4000],
+                  "disable_web_page_preview": "true",
+              },
+          )
+
+          if size_mb <= 49.0:
+              send_document(out_txt, f"Sawaj Studio source dump ({target_branch}, {total_files} files)")
+          else:
+              # Fallback: split only if Telegram 50MB hard limit is exceeded
+              data = out_txt.read_bytes()
+              chunk_size = 45 * 1024 * 1024
+              part = 1
+              for off in range(0, len(data), chunk_size):
+                  part_path = pathlib.Path(f"/tmp/sawaj_source_{safe_target}_run{run_id}_part{part}.txt")
+                  part_path.write_bytes(data[off:off + chunk_size])
+                  send_document(part_path, f"Part {part}: {target_branch}")
+                  part += 1
+
+          cid = os.environ.get("GDRIVE_CLIENT_ID", "").strip()
+          csec = os.environ.get("GDRIVE_CLIENT_SECRET", "").strip()
+          rtok = os.environ.get("GDRIVE_REFRESH_TOKEN", "").strip()
+          fid = os.environ.get("GDRIVE_FOLDER_ID", "").strip()
+          if cid and csec and rtok and fid:
+              try:
+                  tok_data = urllib.parse.urlencode({
+                      "client_id": cid,
+                      "client_secret": csec,
+                      "refresh_token": rtok,
+                      "grant_type": "refresh_token",
+                  }).encode("utf-8")
+                  tok_req = urllib.request.Request("https://oauth2.googleapis.com/token", data=tok_data)
+                  with urllib.request.urlopen(tok_req, timeout=30) as resp:
+                      access_token = json.loads(resp.read().decode("utf-8"))["access_token"]
+
+                  file_bytes = out_txt.read_bytes()
+                  meta = json.dumps({"name": out_txt.name, "parents": [fid]}).encode("utf-8")
+                  gb = f"----GDriveBoundary{uuid.uuid4().hex}"
+                  gbody = (
+                      f"--{gb}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n".encode("utf-8")
+                      + meta
+                      + f"\r\n--{gb}\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n".encode("utf-8")
+                      + file_bytes
+                      + f"\r\n--{gb}--\r\n".encode("utf-8")
+                  )
+                  greq = urllib.request.Request(
+                      "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true",
+                      data=gbody,
+                      headers={
+                          "Authorization": f"Bearer {access_token}",
+                          "Content-Type": f"multipart/related; boundary={gb}",
+                      },
+                  )
+                  with urllib.request.urlopen(greq, timeout=240) as resp:
+                      gres = json.loads(resp.read().decode("utf-8"))
+                      print(f"GDRIVE_BACKUP_OK id={gres.get('id')} file={out_txt.name}")
+              except Exception as exc:
+                  print(f"GDRIVE_BACKUP_SKIPPED: {exc}")
+
+          print(f"✅ Merged .txt sent: {out_txt.name} ({total_files} files)")
+          PY

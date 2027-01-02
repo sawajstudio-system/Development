@@ -1,0 +1,285 @@
+name: "🛠️ Master Fix & Upgrade All Branches (v2)"
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Sirf check karein (true) ya sab 7 branches mein apply & push karein (false)?"
+        required: true
+        type: boolean
+        default: true
+      remove_duplicates:
+        description: "Purane/duplicate *_pipeline.py files ko delete karein?"
+        required: true
+        type: boolean
+        default: true
+      backup_tags:
+        description: "Har branch badalne se pehle safety backup tag banayein?"
+        required: true
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  patch_all_branches:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository (all branches)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.TOKEN_GITHUB || secrets.GITHUB_TOKEN }}
+
+      - name: Setup Git identity
+        run: |
+          git config user.name "sawajstudio-bot"
+          git config user.email "bot@sawajstudio.local"
+
+      - name: Run Master Patcher v2 across all 7 branches
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+          REMOVE_DUPLICATES: ${{ inputs.remove_duplicates }}
+          BACKUP_TAGS: ${{ inputs.backup_tags }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+          import subprocess
+          from datetime import datetime
+          from pathlib import Path
+
+          DRY_RUN = os.environ.get("DRY_RUN", "true").lower() == "true"
+          REMOVE_DUPES = os.environ.get("REMOVE_DUPLICATES", "true").lower() == "true"
+          BACKUP_TAGS = os.environ.get("BACKUP_TAGS", "true").lower() == "true"
+          STAMP = datetime.utcnow().strftime("%Y%m%d-%H%M%S")
+
+          def sh(cmd, check=True):
+              print(f"  $ {cmd}")
+              res = subprocess.run(cmd, shell=True, text=True, capture_output=True)
+              if res.stdout.strip():
+                  print(res.stdout.strip())
+              if res.stderr.strip():
+                  print(res.stderr.strip())
+              if check and res.returncode != 0:
+                  raise RuntimeError(f"Command failed ({res.returncode}): {cmd}")
+              return res
+
+          def read_file(p: Path):
+              return p.read_text(encoding="utf-8") if p.exists() else None
+
+          def write_file(p: Path, content: str, changed: list):
+              old = read_file(p)
+              if old == content:
+                  return
+              changed.append(str(p))
+              if not DRY_RUN:
+                  p.parent.mkdir(parents=True, exist_ok=True)
+                  p.write_text(content, encoding="utf-8")
+
+          def delete_file(p: Path, changed: list):
+              if not p.exists():
+                  return
+              changed.append(f"DELETE:{p}")
+              if not DRY_RUN:
+                  p.unlink()
+
+          def ensure_line_in_req(p: Path, pkg: str, changed: list):
+              if not p.exists():
+                  return
+              text = p.read_text(encoding="utf-8")
+              lines = [l.strip() for l in text.splitlines()]
+              if any(l.lower().startswith(pkg.lower()) for l in lines if l and not l.startswith("#")):
+                  return
+              write_file(p, text.rstrip() + f"\n{pkg}\n", changed)
+
+          def patch_upload_timeouts(p: Path, changed: list):
+              if not p.exists():
+                  return
+              txt = read_file(p)
+              if "# SAFE_TIMEOUT_PATCHED" in txt:
+                  return
+              if "requests." not in txt:
+                  return
+              new_txt = re.sub(
+                  r"(requests\.(?:post|put|get)\([^)]*?)\)",
+                  lambda m: m.group(0) if "timeout=" in m.group(0) else m.group(1) + ", timeout=60)",
+                  txt,
+              )
+              if new_txt != txt:
+                  write_file(p, "# SAFE_TIMEOUT_PATCHED\n" + new_txt, changed)
+
+          def patch_gdrive_pull(p: Path, changed: list):
+              if not p.exists():
+                  return
+              txt = read_file(p)
+              replacements = {
+                  "intro_generator.yml": "🚀 Intro Booster.yml",
+                  "intro_booster.yml": "🚀 Intro Booster.yml",
+                  "engage_generator.yml": "🚀 Engage Booster.yml",
+                  "engage_booster.yml": "🚀 Engage Booster.yml",
+                  "outro_generator.yml": "🚀 Outro Booster.yml",
+                  "outro_booster.yml": "🚀 Outro Booster.yml",
+                  "parts_booster.yml": "🚀 All Branches Booster.yml",
+              }
+              new_txt = txt
+              for old_name, new_name in replacements.items():
+                  new_txt = new_txt.replace(old_name, new_name)
+              write_file(p, new_txt, changed)
+
+          def patch_main():
+              changed = []
+              vg = Path(".github/workflows/🎬Video_Generator.yml")
+              if vg.exists():
+                  txt = read_file(vg)
+                  if "GH_TOKEN:" not in txt and "env:" in txt:
+                      txt2 = re.sub(
+                          r"(env:\s*\n)",
+                          r"\1      GH_TOKEN: ${{ secrets.TOKEN_GITHUB || secrets.GITHUB_TOKEN }}\n      TOKEN_GITHUB: ${{ secrets.TOKEN_GITHUB || secrets.GITHUB_TOKEN }}\n",
+                          txt,
+                          count=1,
+                      )
+                      write_file(vg, txt2, changed)
+                  elif "GH_TOKEN:" not in txt:
+                      txt2 = re.sub(
+                          r"(runs-on:\s*ubuntu-latest\s*\n)",
+                          r"\1    env:\n      GH_TOKEN: ${{ secrets.TOKEN_GITHUB || secrets.GITHUB_TOKEN }}\n      TOKEN_GITHUB: ${{ secrets.TOKEN_GITHUB || secrets.GITHUB_TOKEN }}\n",
+                          txt,
+                          count=1,
+                      )
+                      write_file(vg, txt2, changed)
+
+              gc = Path(".github/workflows/🟢git_cleaning.yml")
+              if gc.exists():
+                  txt = read_file(gc)
+                  txt2 = re.sub(r'(DO_BRANCH_PROTECTION:\s*")true(")', r'\1false\2', txt)
+                  txt2 = re.sub(r'(DO_WEBHOOKS:\s*")true(")', r'\1false\2', txt2)
+                  txt2 = re.sub(r'(DO_ENVIRONMENTS:\s*")true(")', r'\1false\2', txt2)
+                  txt2 = re.sub(r'(DO_RUNS:\s*")true(")', r'\1false\2', txt2)
+                  write_file(gc, txt2, changed)
+              return changed
+
+          def patch_part_branch(branch: str):
+              changed = []
+              ensure_line_in_req(Path("requirements.txt"), "edge-tts", changed)
+              patch_upload_timeouts(Path("core/upload.py"), changed)
+              main_py = Path("pipeline/main.py")
+              rich_mod = f"{branch}_pipeline"
+              rich_file = Path(f"pipeline/{rich_mod}.py")
+              if rich_file.exists():
+                  new_main = (
+                      f'"""Unified entrypoint for {branch} branch (routes to rich {rich_mod})."""\n'
+                      'import sys\nfrom pathlib import Path\n\n'
+                      'ROOT = Path(__file__).resolve().parents[1]\n'
+                      'if str(ROOT) not in sys.path:\n    sys.path.insert(0, str(ROOT))\n\n'
+                      'def main():\n'
+                      f'    from pipeline import {rich_mod}\n'
+                      f'    if hasattr({rich_mod}, "main"):\n        return {rich_mod}.main()\n'
+                      f'    if hasattr({rich_mod}, "run"):\n        return {rich_mod}.run()\n'
+                      f'    raise RuntimeError("No main() or run() found in pipeline/{rich_mod}.py")\n\n'
+                      'if __name__ == "__main__":\n    main()\n'
+                  )
+                  write_file(main_py, new_main, changed)
+              if branch == "outro":
+                  bp = Path("core/build_part.py")
+                  if bp.exists():
+                      txt = read_file(bp)
+                      txt2 = re.sub(r"duration\s*=\s*4\.0", "duration = 1.5", txt)
+                      write_file(bp, txt2, changed)
+              return changed
+
+          def patch_story():
+              changed = []
+              patch_gdrive_pull(Path("core/gdrive_pull.py"), changed)
+              patch_upload_timeouts(Path("core/upload.py"), changed)
+              ensure_line_in_req(Path("requirements.txt"), "edge-tts", changed)
+              init_py = Path("core/__init__.py")
+              if init_py.exists():
+                  txt = read_file(init_py)
+                  add_exports = []
+                  for mod in ["hadees_gen", "tts_hindi", "video_build"]:
+                      if mod not in txt and Path(f"core/{mod}.py").exists():
+                          add_exports.append(f"from . import {mod}  # noqa: F401")
+                  if add_exports:
+                      write_file(init_py, txt.rstrip() + "\n" + "\n".join(add_exports) + "\n", changed)
+              vb = Path("core/video_build.py")
+              if vb.exists():
+                  txt = read_file(vb)
+                  write_file(vb, txt.replace("colorkey=0x090C14", "colorkey=0x0C101C"), changed)
+              if REMOVE_DUPES and Path("pipeline/main.py").exists():
+                  main_txt = read_file(Path("pipeline/main.py")) or ""
+                  if "story_pipeline" not in main_txt:
+                      delete_file(Path("pipeline/story_pipeline.py"), changed)
+              return changed
+
+          def patch_short_or_long(branch: str):
+              changed = []
+              patch_gdrive_pull(Path("core/gdrive_pull.py"), changed)
+              patch_upload_timeouts(Path("core/upload.py"), changed)
+              ensure_line_in_req(Path("requirements.txt"), "edge-tts", changed)
+              asm = Path("core/assemble.py")
+              if asm.exists():
+                  txt = read_file(asm)
+                  txt2 = re.sub(
+                      r'("-t",\s*str\([^)]+\),\s*)"-c",\s*"copy"',
+                      r'\1"-c:v", "libx264", "-preset", "fast", "-crf", "20", "-c:a", "aac", "-b:a", "192k"',
+                      txt,
+                  )
+                  if "merged.mp4" in txt and "-t " in txt:
+                      txt2 = txt2.replace("-c copy", "-c:v libx264 -preset fast -crf 20 -c:a aac -b:a 192k")
+                  write_file(asm, txt2, changed)
+              dup = Path(f"pipeline/{branch}_pipeline.py")
+              if REMOVE_DUPES and Path("pipeline/main.py").exists() and dup.exists():
+                  main_txt = read_file(Path("pipeline/main.py")) or ""
+                  if f"{branch}_pipeline" not in main_txt:
+                      delete_file(dup, changed)
+              return changed
+
+          BRANCH_ORDER = ["main", "intro", "outro", "engage", "story", "short", "long"]
+          summary = []
+
+          for br in BRANCH_ORDER:
+              print(f"\n================ {br} ================")
+              res = sh(f"git rev-parse --verify origin/{br}", check=False)
+              if res.returncode != 0:
+                  print(f"Skipping {br} (branch not found on origin)")
+                  continue
+              sh(f"git checkout -B {br} origin/{br}")
+              if br == "main":
+                  changed = patch_main()
+              elif br in ("intro", "outro", "engage"):
+                  changed = patch_part_branch(br)
+              elif br == "story":
+                  changed = patch_story()
+              else:
+                  changed = patch_short_or_long(br)
+
+              if not changed:
+                  print(f"No changes needed on {br}.")
+                  summary.append((br, 0, "clean"))
+                  continue
+
+              print(f"Changes on {br}: {changed}")
+              if DRY_RUN:
+                  summary.append((br, len(changed), "dry-run"))
+                  sh("git checkout -- .", check=False)
+                  sh("git clean -fd", check=False)
+              else:
+                  if BACKUP_TAGS:
+                      tag_name = f"backup-{br}-{STAMP}"
+                      sh(f"git tag {tag_name}", check=False)
+                      sh(f"git push origin {tag_name}", check=False)
+                  sh("git add -A")
+                  diff_check = sh("git diff --cached --quiet", check=False)
+                  if diff_check.returncode == 0:
+                      summary.append((br, 0, "clean"))
+                  else:
+                      sh(f'git commit -m "chore(master-fix-v2): auto-patch, timeouts & cleanup {br}"')
+                      sh(f"git push origin {br}")
+                      summary.append((br, len(changed), "pushed"))
+
+          print("\n=== SUMMARY ===")
+          for br, count, status in summary:
+              print(f"- {br}: {count} item(s) -> {status}")
+          PY

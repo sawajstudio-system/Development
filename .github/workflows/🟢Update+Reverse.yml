@@ -1,0 +1,609 @@
+name: "🟢Update/Reverse"
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Mode: update (GitHub->GDrive), reverse (GDrive->GitHub), empty_folders (Delete ONLY files inside folders, folders safe)"
+        type: choice
+        default: "update"
+        options:
+          - update
+          - reverse
+          - empty_folders
+      version:
+        description: "Reverse version: latest or v1, v2, 1, 2"
+        type: string
+        default: "latest"
+      keep_versions:
+        description: "Update mode: keep last N version folders per branch (1-50)"
+        type: string
+        default: "10"
+      all:
+        description: "All branches/folders (main, intro, outro, engage, story, short, long)"
+        type: boolean
+        default: true
+      main:
+        description: "main (sync modes only)"
+        type: boolean
+        default: false
+      intro:
+        description: "intro"
+        type: boolean
+        default: false
+      outro:
+        description: "outro"
+        type: boolean
+        default: false
+      engage:
+        description: "engage (includes CTA folder)"
+        type: boolean
+        default: false
+      story:
+        description: "story"
+        type: boolean
+        default: false
+      short:
+        description: "short"
+        type: boolean
+        default: false
+      long:
+        description: "long"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+env:
+  GDRIVE_CLIENT_ID: ${{ secrets.GDRIVE_CLIENT_ID }}
+  GDRIVE_CLIENT_SECRET: ${{ secrets.GDRIVE_CLIENT_SECRET }}
+  GDRIVE_REFRESH_TOKEN: ${{ secrets.GDRIVE_REFRESH_TOKEN }}
+  FINAL_ZIP_GDRIVE_F_Backup_ID: ${{ secrets.FINAL_ZIP_GDRIVE_F_Backup_ID }}
+  GDRIVE_BACKUP_FOLDER_ID: ${{ secrets.FINAL_ZIP_GDRIVE_F_Backup_ID || secrets.GDRIVE_BACKUP_FOLDER_ID }}
+  TELEGRAM_API_REPORT_TOKEN: ${{ secrets.TELEGRAM_API_REPORT_TOKEN }}
+  TELEGRAM_API_REPORT_CHAT_ID: ${{ secrets.TELEGRAM_API_REPORT_CHAT_ID }}
+
+  VIDEO_RENDER_GDRIVE_F_INTRO_VIDEOS_ID: ${{ secrets.VIDEO_RENDER_GDRIVE_F_INTRO_VIDEOS_ID }}
+  VIDEO_RENDER_GDRIVE_F_OUTRO_VIDEOS_ID: ${{ secrets.VIDEO_RENDER_GDRIVE_F_OUTRO_VIDEOS_ID }}
+  VIDEO_RENDER_GDRIVE_F_ENGAGE_VIDEOS_ID: ${{ secrets.VIDEO_RENDER_GDRIVE_F_ENGAGE_VIDEOS_ID }}
+  VIDEO_RENDER_GDRIVE_F_CTA_VIDEOS_ID: ${{ secrets.VIDEO_RENDER_GDRIVE_F_CTA_VIDEOS_ID }}
+  VIDEO_RENDER_GDRIVE_F_SHORT_VIDEOS_ID: ${{ secrets.VIDEO_RENDER_GDRIVE_F_SHORT_VIDEOS_ID }}
+  VIDEO_RENDER_GDRIVE_F_STORY_VIDEOS_ID: ${{ secrets.VIDEO_RENDER_GDRIVE_F_STORY_VIDEOS_ID }}
+  VIDEO_RENDER_GDRIVE_F_LONG_VIDEOS_ID: ${{ secrets.VIDEO_RENDER_GDRIVE_F_LONG_VIDEOS_ID }}
+
+  MODE: ${{ inputs.mode }}
+  VERSION: ${{ inputs.version }}
+  KEEP_VERSIONS: ${{ inputs.keep_versions }}
+  SEL_ALL: ${{ inputs.all }}
+  SEL_MAIN: ${{ inputs.main }}
+  SEL_INTRO: ${{ inputs.intro }}
+  SEL_OUTRO: ${{ inputs.outro }}
+  SEL_ENGAGE: ${{ inputs.engage }}
+  SEL_STORY: ${{ inputs.story }}
+  SEL_SHORT: ${{ inputs.short }}
+  SEL_LONG: ${{ inputs.long }}
+
+jobs:
+  # ============================================================
+  # JOB 1: UPDATE / REVERSE
+  # ============================================================
+  sync-open-branches:
+    name: Open Branch Sync (${{ inputs.mode }})
+    if: ${{ inputs.mode == 'update' || inputs.mode == 'reverse' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      GH_TOKEN: ${{ secrets.TOKEN_GITHUB || github.token }}
+    steps:
+      - name: Ensure Python requests
+        shell: bash
+        run: python3 -m pip install --quiet --upgrade requests
+
+      - name: Sync open branch trees to/from Google Drive version folders
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python3 - <<'PY'
+          import json
+          import mimetypes
+          import os
+          import re
+          import shutil
+          import subprocess
+          import sys
+          from pathlib import Path
+          import requests
+
+          FOLDER_MIME = "application/vnd.google-apps.folder"
+
+          def is_true(v: str) -> bool:
+              return (v or "").strip().lower() == "true"
+
+          mode = (os.getenv("MODE", "update") or "update").strip().lower()
+          if mode not in ("update", "reverse"):
+              print(f"::error::Invalid mode: {mode}")
+              sys.exit(1)
+
+          version = (os.getenv("VERSION", "latest") or "latest").strip()
+          try:
+              keep_versions = max(1, min(50, int((os.getenv("KEEP_VERSIONS", "10") or "10").strip())))
+          except ValueError:
+              keep_versions = 10
+
+          sel_all = is_true(os.getenv("SEL_ALL", ""))
+          branches = []
+          for name, env_key in [
+              ("main", "SEL_MAIN"),
+              ("intro", "SEL_INTRO"),
+              ("outro", "SEL_OUTRO"),
+              ("engage", "SEL_ENGAGE"),
+              ("story", "SEL_STORY"),
+              ("short", "SEL_SHORT"),
+              ("long", "SEL_LONG"),
+          ]:
+              if sel_all or is_true(os.getenv(env_key, "")):
+                  branches.append(name)
+
+          if not branches:
+              print("::error::Kam se kam ek branch ya all=true select karein.")
+              sys.exit(1)
+
+          cid = os.getenv("GDRIVE_CLIENT_ID", "").strip()
+          csec = os.getenv("GDRIVE_CLIENT_SECRET", "").strip()
+          rtok = os.getenv("GDRIVE_REFRESH_TOKEN", "").strip()
+          token = os.getenv("GH_TOKEN", "").strip()
+          repo = os.getenv("GITHUB_REPOSITORY", "").strip()
+
+          if not (cid and csec and rtok and token and repo):
+              print("::error::GH_TOKEN ya GDRIVE OAuth secrets missing hain.")
+              sys.exit(1)
+
+          root_parent = (
+              os.getenv("FINAL_ZIP_GDRIVE_F_Backup_ID", "").strip()
+              or os.getenv("GDRIVE_BACKUP_FOLDER_ID", "").strip()
+              or "root"
+          )
+
+          tok_res = requests.post(
+              "https://oauth2.googleapis.com/token",
+              data={
+                  "client_id": cid,
+                  "client_secret": csec,
+                  "refresh_token": rtok,
+                  "grant_type": "refresh_token",
+              },
+              timeout=30,
+          )
+          tok_res.raise_for_status()
+          access_token = tok_res.json()["access_token"]
+          headers = {"Authorization": f"Bearer {access_token}"}
+
+          def list_children(parent_id: str, mime: str | None = None) -> list[dict]:
+              safe_parent = parent_id.replace("'", "\\'")
+              q = f"'{safe_parent}' in parents and trashed = false"
+              if mime:
+                  q += f" and mimeType = '{mime}'"
+              items = []
+              page_token = None
+              while True:
+                  params = {
+                      "q": q,
+                      "fields": "nextPageToken, files(id, name, mimeType)",
+                      "pageSize": 100,
+                      "supportsAllDrives": "true",
+                      "includeItemsFromAllDrives": "true",
+                  }
+                  if page_token:
+                      params["pageToken"] = page_token
+                  r = requests.get(
+                      "https://www.googleapis.com/drive/v3/files",
+                      headers=headers,
+                      params=params,
+                      timeout=30,
+                  )
+                  r.raise_for_status()
+                  data = r.json()
+                  items.extend(data.get("files", []))
+                  page_token = data.get("nextPageToken")
+                  if not page_token:
+                      break
+              return items
+
+          def get_or_create_folder(parent_id: str, name: str) -> str:
+              for f in list_children(parent_id, FOLDER_MIME):
+                  if f.get("name") == name:
+                      return f["id"]
+              meta = {"name": name, "mimeType": FOLDER_MIME, "parents": [parent_id]}
+              r = requests.post(
+                  "https://www.googleapis.com/drive/v3/files?supportsAllDrives=true&fields=id",
+                  headers={**headers, "Content-Type": "application/json"},
+                  data=json.dumps(meta),
+                  timeout=30,
+              )
+              r.raise_for_status()
+              return r.json()["id"]
+
+          def delete_item(file_id: str) -> None:
+              r = requests.delete(
+                  f"https://www.googleapis.com/drive/v3/files/{file_id}",
+                  headers=headers,
+                  params={"supportsAllDrives": "true"},
+                  timeout=30,
+              )
+              r.raise_for_status()
+
+          def clear_folder(folder_id: str) -> None:
+              for item in list_children(folder_id):
+                  delete_item(item["id"])
+
+          def upload_file(parent_id: str, name: str, data_bytes: bytes, mime_type: str) -> None:
+              meta = {"name": name, "parents": [parent_id]}
+              r = requests.post(
+                  "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id",
+                  headers=headers,
+                  files={
+                      "metadata": ("metadata", json.dumps(meta), "application/json; charset=UTF-8"),
+                      "file": (name, data_bytes, mime_type),
+                  },
+                  timeout=300,
+              )
+              r.raise_for_status()
+
+          def push_local_tree_to_gdrive(local_root: Path, gdrive_root: str) -> int:
+              uploaded = 0
+              dir_map = {Path("."): gdrive_root}
+
+              for root, dirs, _ in os.walk(local_root, followlinks=False):
+                  rel_root = Path(os.path.relpath(root, local_root))
+                  parent_fid = dir_map[rel_root]
+                  for d in sorted(dirs):
+                      rel_d = rel_root / d if rel_root != Path(".") else Path(d)
+                      dir_map[rel_d] = get_or_create_folder(parent_fid, d)
+
+              for root, _, files in os.walk(local_root, followlinks=False):
+                  rel_root = Path(os.path.relpath(root, local_root))
+                  parent_fid = dir_map[rel_root]
+                  for fname in sorted(files):
+                      fpath = Path(root) / fname
+                      if fpath.is_symlink():
+                          target = os.readlink(fpath)
+                          data = f"__SYMLINK__:{target}".encode("utf-8")
+                          mime = "text/plain"
+                      else:
+                          data = fpath.read_bytes()
+                          mime = mimetypes.guess_type(fname)[0] or "application/octet-stream"
+                      upload_file(parent_fid, fname, data, mime)
+                      uploaded += 1
+              return uploaded
+
+          def pull_gdrive_tree_to_local(gdrive_root: str, local_root: Path) -> int:
+              downloaded = 0
+              local_root.mkdir(parents=True, exist_ok=True)
+
+              def walk(fid: str, dst: Path) -> None:
+                  nonlocal downloaded
+                  dst.mkdir(parents=True, exist_ok=True)
+                  for item in list_children(fid):
+                      name = item["name"]
+                      target = dst / name
+                      if item.get("mimeType") == FOLDER_MIME:
+                          walk(item["id"], target)
+                      else:
+                          r = requests.get(
+                              f"https://www.googleapis.com/drive/v3/files/{item['id']}",
+                              headers=headers,
+                              params={"alt": "media", "supportsAllDrives": "true"},
+                              timeout=300,
+                          )
+                          r.raise_for_status()
+                          content = r.content
+                          if content.startswith(b"__SYMLINK__:"):
+                              link_dest = content.decode("utf-8", errors="replace").split(":", 1)[1]
+                              if target.lexists():
+                                  target.unlink()
+                              os.symlink(link_dest, target)
+                          else:
+                              target.write_bytes(content)
+                          downloaded += 1
+
+              walk(gdrive_root, local_root)
+              return downloaded
+
+          def get_version_folders(branch_fid: str) -> list[tuple[int, str, str]]:
+              pattern = re.compile(r"^v(\d+)$", re.IGNORECASE)
+              found = []
+              for f in list_children(branch_fid, FOLDER_MIME):
+                  m = pattern.match(f.get("name") or "")
+                  if m:
+                      found.append((int(m.group(1)), f["id"], f["name"]))
+              found.sort(key=lambda x: x[0], reverse=True)
+              return found
+
+          def prune_versions(branch_fid: str) -> int:
+              entries = get_version_folders(branch_fid)
+              removed = 0
+              for _, fid, fname in entries[keep_versions:]:
+                  delete_item(fid)
+                  removed += 1
+                  print(f"PRUNED {fname}")
+              return removed
+
+          def resolve_version_folder(branch_fid: str) -> tuple[str | None, str]:
+              if not version or version.lower() == "latest":
+                  for f in list_children(branch_fid, FOLDER_MIME):
+                      if f.get("name") == "latest":
+                          return f["id"], "latest"
+                  entries = get_version_folders(branch_fid)
+                  return (entries[0][1], entries[0][2]) if entries else (None, "latest")
+
+              clean_v = version.strip()
+              if re.fullmatch(r"\d+", clean_v):
+                  clean_v = f"v{clean_v}"
+              for f in list_children(branch_fid, FOLDER_MIME):
+                  if (f.get("name") or "").lower() == clean_v.lower():
+                      return f["id"], f["name"]
+              return None, clean_v
+
+          work = Path(os.environ.get("RUNNER_TEMP", "/tmp")) / "open_branch_sync"
+          work.mkdir(parents=True, exist_ok=True)
+          remote_url = f"https://x-access-token:{token}@github.com/{repo}.git"
+          report = [f"Open Branch Sync ({mode}, version={version}) -> root:{root_parent}"]
+          failures = 0
+
+          for br in branches:
+              src_dir = work / f"tree_{br}"
+              subprocess.run(["rm", "-rf", str(src_dir)], check=True)
+              branch_fid = get_or_create_folder(root_parent, br)
+
+              if mode == "update":
+                  chk = subprocess.run(
+                      ["git", "ls-remote", "--exit-code", "--heads", remote_url, br],
+                      capture_output=True,
+                  )
+                  if chk.returncode != 0:
+                      report.append(f"- {br}: SKIPPED (branch not found)")
+                      continue
+
+                  subprocess.run(
+                      ["git", "clone", "--depth", "1", "--single-branch", "--branch", br, remote_url, str(src_dir)],
+                      check=True,
+                  )
+                  shutil.rmtree(src_dir / ".git", ignore_errors=True)
+
+                  entries = get_version_folders(branch_fid)
+                  next_v = f"v{(entries[0][0] + 1) if entries else 1}"
+                  ver_fid = get_or_create_folder(branch_fid, next_v)
+                  ver_count = push_local_tree_to_gdrive(src_dir, ver_fid)
+
+                  latest_fid = get_or_create_folder(branch_fid, "latest")
+                  clear_folder(latest_fid)
+                  push_local_tree_to_gdrive(src_dir, latest_fid)
+
+                  pruned = prune_versions(branch_fid)
+                  print(f"UPDATE {br}/{next_v}: {ver_count} items, pruned={pruned}")
+                  report.append(f"- {br}: {next_v} ({ver_count} items), latest updated, pruned={pruned}")
+
+              else:
+                  ver_fid, resolved_name = resolve_version_folder(branch_fid)
+                  if not ver_fid:
+                      print(f"::error::REVERSE {br}/{resolved_name} not found")
+                      report.append(f"- {br}: FAILED ({resolved_name} not found)")
+                      failures += 1
+                      continue
+
+                  count = pull_gdrive_tree_to_local(ver_fid, src_dir)
+                  subprocess.run(["git", "init", "-q"], cwd=str(src_dir), check=True)
+                  subprocess.run(["git", "config", "user.name", "Sawaj Studio Sync"], cwd=str(src_dir), check=True)
+                  subprocess.run(["git", "config", "user.email", "sync@sawajstudio.com"], cwd=str(src_dir), check=True)
+                  subprocess.run(["git", "checkout", "-b", br], cwd=str(src_dir), check=True)
+                  subprocess.run(["git", "add", "-A"], cwd=str(src_dir), check=True)
+                  subprocess.run(
+                      ["git", "commit", "-m", f"Reverse restore {br} from GDrive {resolved_name}"],
+                      cwd=str(src_dir),
+                      check=True,
+                  )
+                  push = subprocess.run(
+                      ["git", "push", "-f", remote_url, f"HEAD:refs/heads/{br}"],
+                      cwd=str(src_dir),
+                      capture_output=True,
+                      text=True,
+                  )
+                  if push.returncode == 0:
+                      print(f"REVERSE {br}: restored {count} items from {resolved_name}")
+                      report.append(f"- {br}: restored {count} items from {resolved_name}")
+                  else:
+                      print(f"::error::REVERSE {br} push failed: {push.stderr}")
+                      report.append(f"- {br}: FAILED (push error)")
+                      failures += 1
+
+          summary = "\n".join(report)
+          print(summary)
+          tg_tok = os.getenv("TELEGRAM_API_REPORT_TOKEN", "").strip()
+          tg_chat = os.getenv("TELEGRAM_API_REPORT_CHAT_ID", "").strip()
+          if tg_tok and tg_chat:
+              requests.post(
+                  f"https://api.telegram.org/bot{tg_tok}/sendMessage",
+                  data={"chat_id": tg_chat, "text": summary},
+                  timeout=30,
+              )
+          if failures > 0:
+              sys.exit(1)
+          PY
+
+  # ============================================================
+  # JOB 2: EMPTY GDRIVE VIDEO FOLDERS (Folders 100% Safe)
+  # ============================================================
+  empty-gdrive-folders:
+    name: Delete ONLY Data Inside Selected GDrive Folders (Folders Kept)
+    if: ${{ inputs.mode == 'empty_folders' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Ensure Python requests
+        shell: bash
+        run: python3 -m pip install --quiet --upgrade requests
+
+      - name: Delete files inside selected GDrive folders (FOLDERS SAFE)
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python3 - <<'PY'
+          import os
+          import sys
+          import requests
+
+          FOLDER_MIME = "application/vnd.google-apps.folder"
+
+          def is_true(val: str) -> bool:
+              return (val or "").strip().lower() == "true"
+
+          sel_all = is_true(os.getenv("SEL_ALL", ""))
+          selected_keys = []
+
+          if sel_all or is_true(os.getenv("SEL_INTRO", "")):
+              selected_keys.append("VIDEO_RENDER_GDRIVE_F_INTRO_VIDEOS_ID")
+          if sel_all or is_true(os.getenv("SEL_OUTRO", "")):
+              selected_keys.append("VIDEO_RENDER_GDRIVE_F_OUTRO_VIDEOS_ID")
+          if sel_all or is_true(os.getenv("SEL_ENGAGE", "")):
+              selected_keys.extend([
+                  "VIDEO_RENDER_GDRIVE_F_ENGAGE_VIDEOS_ID",
+                  "VIDEO_RENDER_GDRIVE_F_CTA_VIDEOS_ID",
+              ])
+          if sel_all or is_true(os.getenv("SEL_STORY", "")):
+              selected_keys.append("VIDEO_RENDER_GDRIVE_F_STORY_VIDEOS_ID")
+          if sel_all or is_true(os.getenv("SEL_SHORT", "")):
+              selected_keys.append("VIDEO_RENDER_GDRIVE_F_SHORT_VIDEOS_ID")
+          if sel_all or is_true(os.getenv("SEL_LONG", "")):
+              selected_keys.append("VIDEO_RENDER_GDRIVE_F_LONG_VIDEOS_ID")
+
+          if not selected_keys:
+              print("::error::Kam se kam ek folder checkbox (intro, outro, engage, story, short, long ya all) tick karein.")
+              sys.exit(1)
+
+          cid = os.getenv("GDRIVE_CLIENT_ID", "").strip()
+          csec = os.getenv("GDRIVE_CLIENT_SECRET", "").strip()
+          rtok = os.getenv("GDRIVE_REFRESH_TOKEN", "").strip()
+          if not (cid and csec and rtok):
+              print("::error::GDRIVE OAuth secrets missing hain.")
+              sys.exit(1)
+
+          tok_res = requests.post(
+              "https://oauth2.googleapis.com/token",
+              data={
+                  "client_id": cid,
+                  "client_secret": csec,
+                  "refresh_token": rtok,
+                  "grant_type": "refresh_token",
+              },
+              timeout=30,
+          )
+          tok_res.raise_for_status()
+          access_token = tok_res.json()["access_token"]
+          headers = {"Authorization": f"Bearer {access_token}"}
+
+          folders = []
+          seen_ids = set()
+          for key in selected_keys:
+              fid = os.getenv(key, "").strip()
+              if fid and fid not in seen_ids:
+                  seen_ids.add(fid)
+                  folders.append((key, fid))
+
+          if not folders:
+              print("::error::Selected folder(s) ke GDrive Folder ID secrets missing hain.")
+              sys.exit(1)
+
+          total_deleted = 0
+          total_failed = 0
+          total_folders_preserved = 0
+          lines = ["GDrive Data Cleanup Report (ALL FOLDERS KEPT SAFE)"]
+
+          def collect_data_and_count_folders(root_id: str):
+              found_files = []
+              folder_count = 0
+              stack = [root_id]
+              visited = set()
+              while stack:
+                  current = stack.pop()
+                  if current in visited:
+                      continue
+                  visited.add(current)
+                  folder_count += 1  # Root & subfolders preserved
+
+                  page_token = None
+                  while True:
+                      params = {
+                          "q": f"'{current}' in parents and trashed = false",
+                          "fields": "nextPageToken, files(id, name, mimeType)",
+                          "pageSize": 100,
+                          "supportsAllDrives": "true",
+                          "includeItemsFromAllDrives": "true",
+                      }
+                      if page_token:
+                          params["pageToken"] = page_token
+                      r = requests.get(
+                          "https://www.googleapis.com/drive/v3/files",
+                          headers=headers,
+                          params=params,
+                          timeout=30,
+                      )
+                      r.raise_for_status()
+                      data = r.json()
+                      for f in data.get("files", []):
+                          mt = (f.get("mimeType") or "").lower()
+                          if mt == FOLDER_MIME.lower():
+                              # Subfolder mile toh traverse karo, delete NAHI karo
+                              stack.append(f["id"])
+                          else:
+                              # Sirf files/data collect karo
+                              found_files.append(f)
+                      page_token = data.get("nextPageToken")
+                      if not page_token:
+                          break
+              return found_files, folder_count
+
+          for key, fid in folders:
+              label = key.replace("VIDEO_RENDER_GDRIVE_F_", "").replace("_VIDEOS_ID", "")
+              files, f_count = collect_data_and_count_folders(fid)
+              total_folders_preserved += f_count
+              deleted = 0
+              failed = 0
+              for item in files:
+                  # Double safety: folder kabhi delete nahi hoga
+                  if (item.get("mimeType") or "").lower() == FOLDER_MIME.lower():
+                      continue
+                  dr = requests.delete(
+                      f"https://www.googleapis.com/drive/v3/files/{item['id']}",
+                      headers=headers,
+                      params={"supportsAllDrives": "true"},
+                      timeout=30,
+                  )
+                  if dr.status_code in (200, 204):
+                      deleted += 1
+                      print(f"DELETED FILE [{label}]: {item['name']}")
+                  else:
+                      failed += 1
+                      print(f"::warning::FAILED [{label}]: {item['name']} ({dr.status_code})")
+
+              total_deleted += deleted
+              total_failed += failed
+              lines.append(f"- {label}: {deleted} files deleted, {failed} failed | {f_count} folders kept safe")
+
+          lines.append(f"Total Files Deleted: {total_deleted} | Failed: {total_failed}")
+          lines.append(f"Total Folders Preserved (Safe): {total_folders_preserved}")
+          summary = "\n".join(lines)
+          print(summary)
+
+          tg_tok = os.getenv("TELEGRAM_API_REPORT_TOKEN", "").strip()
+          tg_chat = os.getenv("TELEGRAM_API_REPORT_CHAT_ID", "").strip()
+          if tg_tok and tg_chat:
+              requests.post(
+                  f"https://api.telegram.org/bot{tg_tok}/sendMessage",
+                  data={"chat_id": tg_chat, "text": summary},
+                  timeout=30,
+              )
+
+          if total_failed > 0:
+              sys.exit(1)
+          PY
