@@ -1,0 +1,15 @@
+brand:
+  name: Sawaj Studio
+  tagline: Hadees Story
+timing:
+  min_sec: 40
+  target_sec: 48
+  max_sec: 55
+voice:
+  bgm_volume: 0.14
+project:
+  name: sawaj_studio_hadees_story
+  output_dir: story/output
+notify:
+  telegram: true
+  send_video: true
