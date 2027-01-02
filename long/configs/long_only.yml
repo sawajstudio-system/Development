@@ -1,0 +1,15 @@
+brand:
+  name: Sawaj Studio
+  tagline: Long Form OTT
+timing:
+  min_sec: 180
+  target_sec: 240
+  max_sec: 300
+voice:
+  bgm_volume: 0.14
+project:
+  name: sawaj_studio_long
+  output_dir: long/output
+notify:
+  telegram: true
+  send_video: true
